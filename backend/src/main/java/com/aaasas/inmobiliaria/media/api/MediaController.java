@@ -1,6 +1,7 @@
 package com.aaasas.inmobiliaria.media.api;
 
 import com.aaasas.inmobiliaria.media.application.MediaService;
+import com.aaasas.inmobiliaria.security.CustomUserDetails;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -8,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -26,16 +28,18 @@ public class MediaController {
     @PostMapping("/presign")
     @Operation(summary = "Generar URL prefirmada para subida directa")
     public ResponseEntity<PresignedUploadResponse> createPresignedUpload(
+            @AuthenticationPrincipal CustomUserDetails currentUser,
             @Valid @RequestBody PresignedUploadRequest request) {
-        return ResponseEntity.ok(mediaService.createPresignedUpload(request));
+        return ResponseEntity.ok(mediaService.createPresignedUpload(currentUser, request));
     }
 
     @PostMapping("/complete-direct-upload")
     @Operation(summary = "Confirmar subida directa completada y registrar metadatos")
     public ResponseEntity<MediaFileResponse> completeDirectUpload(
+            @AuthenticationPrincipal CustomUserDetails currentUser,
             @Valid @RequestBody CompleteDirectUploadRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
-            .body(mediaService.completeDirectUpload(request));
+            .body(mediaService.completeDirectUpload(currentUser, request));
     }
 
     @PostMapping(consumes = "multipart/form-data")

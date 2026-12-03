@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { PiWhatsappLogoLight } from 'react-icons/pi';
-import { Calculator, Sparkles, ShieldCheck, CheckCircle2, ArrowRight, Layers, MapPin } from 'lucide-react';
+import { Calculator, Sparkles, ShieldCheck, CheckCircle2, ArrowRight, Layers, MapPin, AlertCircle } from 'lucide-react';
 import { buildWhatsAppUrl } from '@/lib/contact';
 import { trackWhatsAppClick, trackLotSelect } from '@/lib/analytics';
 
@@ -39,6 +39,7 @@ export interface ProjectFinancingConfig {
 export interface FinancingCalculatorProps {
   project?: ProjectFinancingConfig | null;
   lots?: LotInfo[];
+  availabilityUnavailable?: boolean;
   selectedLot?: LotInfo | null;
   onLotSelect?: (lot: LotInfo) => void;
   className?: string;
@@ -67,6 +68,7 @@ const fallbackAvailableLots: LotInfo[] = [
 export default function FinancingCalculator({
   project,
   lots,
+  availabilityUnavailable = false,
   selectedLot,
   onLotSelect,
   className = ''
@@ -75,10 +77,6 @@ export default function FinancingCalculator({
   const isEnabled = project?.hasFinancingCalculator ?? 
                     project?.has_financing_calculator ?? 
                     true; // Enabled by default for Corales del Viento
-
-  if (!isEnabled) {
-    return null;
-  }
 
   // Financial configuration parameters with fallbacks
   const reservationAmount = Number(
@@ -101,35 +99,38 @@ export default function FinancingCalculator({
     ? project.minPrice
     : 260000;
 
-  // Available lots list for the lot selector (combines fallback official lots with DB inventory)
+  // Available lots list for the lot selector (never resurrect sold DB lots from fallback)
   const availableLots = useMemo(() => {
-    const map = new Map<string, LotInfo>();
-
-    // 1. Seed with fallback official available lots (including Lote 03, 04, 10, 47, etc.)
-    fallbackAvailableLots.forEach(l => map.set(l.number, l));
-
-    // 2. Overlay with real properties from DB if available
-    if (lots && lots.length > 0) {
-      lots.filter(l => l.status === 'DISPONIBLE').forEach(l => map.set(l.number, l));
+    if (availabilityUnavailable) {
+      return [];
     }
+    const sourceLots = lots !== undefined ? lots : fallbackAvailableLots;
+    return sourceLots
+      .filter((l) => l.status === 'DISPONIBLE')
+      .slice()
+      .sort((a, b) => parseInt(a.number, 10) - parseInt(b.number, 10));
+  }, [lots, availabilityUnavailable]);
 
-    // 3. Sort numerically by lot number
-    return Array.from(map.values()).sort((a, b) => parseInt(a.number, 10) - parseInt(b.number, 10));
-  }, [lots]);
+  // Guard against sold/reserved or non-DISPONIBLE lots ever leaking into active simulation or CTA
+  const eligibleSelectedLot =
+    selectedLot?.status === 'DISPONIBLE' ? selectedLot : null;
 
   // State
   const [selectedTerm, setSelectedTerm] = useState<number>(12);
   const [customArea, setCustomArea] = useState<string>(() => {
-    if (selectedLot?.area) return selectedLot.area.toString();
+    if (eligibleSelectedLot?.area) return eligibleSelectedLot.area.toString();
     return '196.27';
   });
+  const selectedLotKey = `${eligibleSelectedLot?.id ?? ''}:${eligibleSelectedLot?.number ?? ''}:${eligibleSelectedLot?.area ?? ''}`;
+  const [prevLotKey, setPrevLotKey] = useState<string>(selectedLotKey);
 
-  // Sync custom area when selectedLot prop changes
-  useEffect(() => {
-    if (selectedLot?.area) {
-      setCustomArea(selectedLot.area.toString());
+  // Sync custom area when eligibleSelectedLot prop changes
+  if (selectedLotKey !== prevLotKey) {
+    setPrevLotKey(selectedLotKey);
+    if (eligibleSelectedLot?.area) {
+      setCustomArea(eligibleSelectedLot.area.toString());
     }
-  }, [selectedLot?.id, selectedLot?.number, selectedLot?.area]);
+  }
 
   // Derived financial computations
   const {
@@ -146,17 +147,14 @@ export default function FinancingCalculator({
     activeLot
   } = useMemo(() => {
     const parsedArea = parseFloat(customArea);
-    const validArea = !isNaN(parsedArea) && parsedArea > 0 ? parsedArea : (selectedLot?.area ?? 196.27);
+    const validArea = !isNaN(parsedArea) && parsedArea > 0 ? parsedArea : (eligibleSelectedLot?.area ?? 196.27);
 
     // Try finding an exact matching lot in available lots
-    const matchedLot = availableLots.find(l => 
-      (selectedLot && (l.id === selectedLot.id || l.number === selectedLot.number)) ||
-      Math.abs(l.area - validArea) < 0.001
-    );
+    const matchedLot = availableLots.find(l => Math.abs(l.area - validArea) < 0.001);
 
     let price: number;
-    if (selectedLot && (!customArea || Math.abs(validArea - selectedLot.area) < 0.001)) {
-      price = selectedLot.price;
+    if (eligibleSelectedLot && (!customArea || Math.abs(validArea - eligibleSelectedLot.area) < 0.001)) {
+      price = eligibleSelectedLot.price;
     } else if (matchedLot && Math.abs(matchedLot.area - validArea) < 0.001) {
       price = matchedLot.price;
     } else {
@@ -166,7 +164,8 @@ export default function FinancingCalculator({
     const step1Sep = reservationAmount;
     const totalDp = price * (downPaymentPercentage / 100);
     const netDp = Math.max(0, totalDp - step1Sep);
-    const balance = Math.max(0, price - totalDp);
+    const totalPaidDown = step1Sep + netDp;
+    const balance = Math.max(0, price - totalPaidDown);
 
     const q12 = interestFreeMonths > 0 ? Math.round(balance / interestFreeMonths) : 0;
 
@@ -183,8 +182,8 @@ export default function FinancingCalculator({
     }
 
     const actQuota = selectedTerm === 12 ? q12 : q24;
-    const isCustom = !matchedLot && (!selectedLot || Math.abs(validArea - (selectedLot?.area ?? 0)) >= 0.001);
-    const lotNumber = selectedLot?.number || matchedLot?.number;
+    const isCustom = !matchedLot && (!eligibleSelectedLot || Math.abs(validArea - (eligibleSelectedLot?.area ?? 0)) >= 0.001);
+    const lotNumber = matchedLot?.number || (eligibleSelectedLot && Math.abs(validArea - (eligibleSelectedLot.area ?? 0)) < 0.001 ? eligibleSelectedLot.number : undefined);
     const label = !isCustom && lotNumber && lotNumber !== 'Personalizado'
       ? `Lote ${lotNumber}`
       : `${validArea} m²`;
@@ -200,11 +199,11 @@ export default function FinancingCalculator({
       quota24: q24,
       activeQuota: actQuota,
       lotLabel: label,
-      activeLot: selectedLot || matchedLot || null
+      activeLot: !isCustom ? (matchedLot || eligibleSelectedLot || null) : null
     };
   }, [
     customArea,
-    selectedLot,
+    eligibleSelectedLot,
     availableLots,
     unitPrice,
     reservationAmount,
@@ -230,13 +229,20 @@ export default function FinancingCalculator({
     ? `${interestFreeMonths} cuotas fijas de ${formatCOP(quota12)} COP (0% interés)`
     : `${interestMonths} cuotas amortizadas de ${formatCOP(quota24)} COP (al ${monthlyInterestRate}% mensual)`;
 
-  const waMessage = `¡Hola! Estoy muy interesado en el proyecto ${projectName} y deseo separar el ${lotLabel} (${currentArea} m² por un total de ${formatCOP(totalPrice)} COP).\n\nMi plan de simulación:\n• Hoy (Separación): ${formatCOP(step1Separation)} COP\n• A los 30 días (Cuota Inicial): ${formatCOP(netDownPayment)} COP\n• Plan Seleccionado: ${quotaText}.\n\n¿Me podrían asesorar para formalizar la separación hoy mismo?`;
+  const allInventorySoldOut = !availabilityUnavailable && availableLots.length === 0;
+  const waMessage = allInventorySoldOut
+    ? `¡Hola! Estoy muy interesado en el proyecto ${projectName} y quisiera consultar disponibilidad para un área aproximada de ${currentArea} m² (valor estimado ${formatCOP(totalPrice)} COP).\n\nMi plan de simulación:\n• Hoy (Separación): ${formatCOP(step1Separation)} COP\n• A los 30 días (Cuota Inicial): ${formatCOP(netDownPayment)} COP\n• Plan Seleccionado: ${quotaText}.\n\n¿Me podrían asesorar sobre opciones vigentes o próximas liberaciones?`
+    : `¡Hola! Estoy muy interesado en el proyecto ${projectName} y deseo separar el ${lotLabel} (${currentArea} m² por un total de ${formatCOP(totalPrice)} COP).\n\nMi plan de simulación:\n• Hoy (Separación): ${formatCOP(step1Separation)} COP\n• A los 30 días (Cuota Inicial): ${formatCOP(netDownPayment)} COP\n• Plan Seleccionado: ${quotaText}.\n\n¿Me podrían asesorar para formalizar la separación hoy mismo?`;
 
   const waUrl = buildWhatsAppUrl(waMessage);
 
   const handleWhatsAppClick = () => {
     trackWhatsAppClick('financing_calculator', activeLot ? `Lote ${activeLot.number}` : `Area ${currentArea}m2`);
   };
+
+  if (!isEnabled) {
+    return null;
+  }
 
   return (
     <section 
@@ -279,62 +285,96 @@ export default function FinancingCalculator({
                 <Layers className="w-4 h-4 text-[var(--color-gold-accent)]" />
                 <span>Seleccionar Lote Disponible:</span>
               </label>
-              <span className="text-[11px] font-bold text-emerald-600 uppercase tracking-widest bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 w-fit">
-                ● {availableLots.length} Lotes Disponibles
-              </span>
+              {availabilityUnavailable ? (
+                <span className="text-[11px] font-bold text-amber-800 uppercase tracking-widest bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200 w-fit inline-flex items-center gap-1">
+                  <AlertCircle className="w-3 h-3" /> Disponibilidad no verificada
+                </span>
+              ) : (
+                <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-widest bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 w-fit">
+                  ● {availableLots.length} Lotes Disponibles
+                </span>
+              )}
             </div>
 
-            {/* Dropdown Selector */}
-            <div className="relative">
-              <select
-                id="lot-select-dropdown"
-                value={activeLot?.number || ''}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  const found = availableLots.find(l => l.number === val);
-                  if (found) {
-                    handleSelectLot(found);
-                  }
-                }}
-                className="w-full px-4 py-3 rounded-xl border border-gray-300 bg-white font-sans font-bold text-gray-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-gold-accent)] min-h-[44px] text-sm sm:text-base cursor-pointer"
-              >
-                {availableLots.map((lot) => (
-                  <option key={lot.id || lot.number} value={lot.number}>
-                    Lote #{lot.number} · {lot.area} m² — {formatCOP(lot.price)} COP ({lot.type || 'Disponible'})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Quick-Access Pills */}
-            <div className="mt-4">
-              <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-2">
-                Acceso Rápido por Lote:
-              </span>
-              <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto pr-1">
-                {availableLots.map((lot) => {
-                  const isSelected = activeLot?.number === lot.number;
-                  return (
-                    <button
-                      key={lot.id || lot.number}
-                      type="button"
-                      onClick={() => handleSelectLot(lot)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all min-h-[36px] flex items-center gap-1.5 border ${
-                        isSelected
-                          ? 'bg-[var(--color-caribbean-dark)] text-white border-[var(--color-caribbean-dark)] shadow-sm'
-                          : 'bg-white hover:bg-gray-100 text-gray-700 border-gray-200'
-                      }`}
-                    >
-                      <MapPin className={`w-3 h-3 ${isSelected ? 'text-[var(--color-gold-accent)]' : 'text-gray-400'}`} />
-                      <span>Lote {lot.number}</span>
-                      <span className={`text-[10px] font-normal opacity-80 ${isSelected ? 'text-white' : 'text-gray-500'}`}>
-                        ({lot.area} m²)
-                      </span>
-                    </button>
-                  );
-                })}
+            {availabilityUnavailable ? (
+              <div role="status" className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-xs sm:text-sm text-amber-900">
+                No fue posible verificar en tiempo real qué lotes están disponibles. Puedes simular cualquier área personalizada abajo o{' '}
+                <a
+                  href={buildWhatsAppUrl(`Hola, quisiera confirmar la disponibilidad de lotes en ${projectName}.`)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-bold underline"
+                >
+                  confirmar disponibilidad por WhatsApp
+                </a>.
               </div>
-            </div>
+            ) : availableLots.length === 0 ? (
+              <div role="status" className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-xs sm:text-sm text-gray-700">
+                No hay lotes marcados como disponibles en este momento. Puedes simular un área personalizada en m² o{' '}
+                <a
+                  href={buildWhatsAppUrl(`Hola, quisiera consultar disponibilidad de lotes en ${projectName}.`)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-bold underline text-[var(--color-caribbean-dark)]"
+                >
+                  consultar con un asesor
+                </a>.
+              </div>
+            ) : (
+              <>
+                {/* Dropdown Selector */}
+                <div className="relative">
+                  <select
+                    id="lot-select-dropdown"
+                    value={activeLot?.number || ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const found = availableLots.find(l => l.number === val);
+                      if (found) {
+                        handleSelectLot(found);
+                      }
+                    }}
+                    className="w-full px-4 py-3 rounded-xl border border-gray-300 bg-white font-sans font-bold text-gray-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-gold-accent)] min-h-[44px] text-sm sm:text-base cursor-pointer"
+                  >
+                    {availableLots.map((lot) => (
+                      <option key={lot.id || lot.number} value={lot.number}>
+                        Lote #{lot.number} · {lot.area} m² — {formatCOP(lot.price)} COP ({lot.type || 'Disponible'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Quick-Access Pills */}
+                <div className="mt-4">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-2">
+                    Acceso Rápido por Lote:
+                  </span>
+                  <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto pr-1">
+                    {availableLots.map((lot) => {
+                      const isSelected = activeLot?.number === lot.number;
+                      return (
+                        <button
+                          key={lot.id || lot.number}
+                          type="button"
+                          onClick={() => handleSelectLot(lot)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all min-h-[36px] flex items-center gap-1.5 border ${
+                            isSelected
+                              ? 'bg-[var(--color-caribbean-dark)] text-white border-[var(--color-caribbean-dark)] shadow-sm'
+                              : 'bg-white hover:bg-gray-100 text-gray-700 border-gray-200'
+                          }`}
+                        >
+                          <MapPin className={`w-3 h-3 ${isSelected ? 'text-[var(--color-gold-accent)]' : 'text-gray-400'}`} />
+                          <span>Lote {lot.number}</span>
+                          <span className={`text-[10px] font-normal opacity-80 ${isSelected ? 'text-white' : 'text-gray-500'}`}>
+                            ({lot.area} m²)
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Divider */}
@@ -542,7 +582,11 @@ export default function FinancingCalculator({
             className="btn btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-3 bg-[#25D366] hover:bg-[#1ebd5b] text-white font-extrabold px-8 py-4 rounded-2xl shadow-lg shadow-green-600/20 hover:shadow-green-600/30 hover:-translate-y-0.5 transition-all min-h-[44px] text-sm uppercase tracking-wider cursor-pointer"
           >
             <PiWhatsappLogoLight className="w-5 h-5 text-white" />
-            <span>SEPARAR TU LOTE CON ESTE PLAN</span>
+            <span>
+              {allInventorySoldOut
+                ? 'CONSULTAR DISPONIBILIDAD CON ESTE PLAN'
+                : 'SEPARAR TU LOTE CON ESTE PLAN'}
+            </span>
             <ArrowRight className="w-4 h-4 ml-1" />
           </a>
         </div>

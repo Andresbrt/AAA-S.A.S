@@ -12,19 +12,21 @@ import {
   UploadCloud, 
   Trash2, 
   ExternalLink, 
-  CheckCircle2, 
-  Sparkles,
-  AlertCircle
+  Sparkles
 } from "lucide-react";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 
-import { getCompanyInfo, updateCompanySettings, uploadMedia } from "@/lib/api";
+import { getAuthSession, getCompanyInfo, updateCompanySettings, uploadMedia } from "@/lib/api";
+import AboutGalleryManager from "@/components/admin/AboutGalleryManager";
 import { toast } from "sonner";
 
 const DEFAULT_HERO_VIDEO = "/videos/hero-background.mp4";
 
 export default function AdminSettingsPage() {
+  const router = useRouter();
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [companyId, setCompanyId] = useState<string | null>(null);
 
@@ -47,56 +49,68 @@ export default function AdminSettingsPage() {
     heroVideoUrl: ""
   });
 
-  const fetchCompanyData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const data = await getCompanyInfo();
-      if (data && data.company) {
-        setCompanyId(data.company.id);
-        setFormData({
-          name: data.company.name || "",
-          contactEmail: data.company.contactEmail || "",
-          contactPhone: data.company.contactPhone || "",
-          whatsappNumber: data.company.whatsappNumber || "",
-          whatsappMessage: data.company.whatsappMessage || "",
-          instagramUrl: data.company.instagramUrl || "",
-          facebookUrl: data.company.facebookUrl || "",
-          youtubeUrl: data.company.youtubeUrl || "",
-          heroTitle: data.company.heroTitle || "",
-          heroSubtitle: data.company.heroSubtitle || "",
-          heroVideoUrl: data.company.heroVideoUrl || ""
-        });
-      }
-    } catch (error) {
-      console.error("Error fetching company data:", error);
-      toast.error("Error al cargar la información de la empresa");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    fetchCompanyData();
-  }, [fetchCompanyData]);
+    let active = true;
+    Promise.all([getAuthSession(), getCompanyInfo()])
+      .then(([session, companyRes]) => {
+        if (!active) return;
+        if (!session.authenticated) {
+          router.replace("/portal-asesores?next=/admin/settings");
+          return;
+        }
+        if (companyRes.status === "ok" && companyRes.data.company) {
+          const company = companyRes.data.company;
+          setCompanyId(company.id);
+          setFormData({
+            name: company.name || "",
+            contactEmail: company.contactEmail || "",
+            contactPhone: company.contactPhone || "",
+            whatsappNumber: company.whatsappNumber || "",
+            whatsappMessage: company.whatsappMessage || "",
+            instagramUrl: company.instagramUrl || "",
+            facebookUrl: company.facebookUrl || "",
+            youtubeUrl: company.youtubeUrl || "",
+            heroTitle: company.heroTitle || "",
+            heroSubtitle: company.heroSubtitle || "",
+            heroVideoUrl: company.heroVideoUrl || ""
+          });
+        } else if (companyRes.status === "error") {
+          const msg = companyRes.message || "Error al cargar la información de la empresa";
+          setLoadError(msg);
+          toast.error(msg);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        console.error("Error fetching company data:", error);
+        setLoadError("Error al cargar la información de la empresa");
+        toast.error("Error al cargar la información de la empresa");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
-  const handleSave = async (customData?: typeof formData) => {
-    if (!companyId) return;
-    
-    const token = localStorage.getItem("admin_token");
-    if (!token) {
-      toast.error("No estás autenticado. Inicia sesión nuevamente.");
-      return;
+  const handleSave = async (customData?: typeof formData): Promise<boolean> => {
+    if (!companyId) {
+      toast.error("No se pudo identificar la empresa. Recarga la página e intenta nuevamente.");
+      return false;
     }
 
     const payload = customData || formData;
 
     try {
       setSaving(true);
-      await updateCompanySettings(token, companyId, payload);
+      await updateCompanySettings(companyId, payload);
       toast.success("Ajustes guardados correctamente. Los cambios ya son visibles en la web.");
-    } catch (error: any) {
+      return true;
+    } catch (error: unknown) {
       console.error("Error saving company data:", error);
-      toast.error(error?.message || "Hubo un error al guardar los ajustes.");
+      toast.error(error instanceof Error ? error.message : "Hubo un error al guardar los ajustes.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -121,9 +135,8 @@ export default function AdminSettingsPage() {
       return;
     }
 
-    const token = localStorage.getItem("admin_token");
-    if (!token || !companyId) {
-      toast.error("Sesión no válida. Inicia sesión como administrador.");
+    if (!companyId) {
+      toast.error("Información de empresa no cargada.");
       return;
     }
 
@@ -131,18 +144,18 @@ export default function AdminSettingsPage() {
       setUploadingVideo(true);
       toast.info("Subiendo video al almacenamiento Cloud de Grupo AAA...", { duration: 5000 });
 
-      const res = await uploadMedia(token, file, "VIDEO", "COMPANY", companyId);
+      const res = await uploadMedia(file, "VIDEO", "COMPANY", companyId);
       if (res && res.url) {
         const updated = { ...formData, heroVideoUrl: res.url };
         setFormData(updated);
-        await updateCompanySettings(token, companyId, updated);
+        await updateCompanySettings(companyId, updated);
         toast.success("¡Video de encabezado subido y asignado con éxito a la página principal!");
       } else {
         throw new Error("No se obtuvo la URL del archivo subido");
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Error subiendo video:", err);
-      toast.error(err?.message || "Error al subir el video al servidor");
+      toast.error(err instanceof Error ? err.message : "Error al subir el video al servidor");
     } finally {
       setUploadingVideo(false);
       if (videoInputRef.current) videoInputRef.current.value = "";
@@ -151,19 +164,36 @@ export default function AdminSettingsPage() {
 
   const handleRemoveHeroVideo = async () => {
     if (!confirm("¿Deseas quitar este video y volver al video por defecto del Caribe?")) return;
-    const token = localStorage.getItem("admin_token");
-    if (!token || !companyId) return;
+    if (!companyId) return;
 
+    const previous = formData.heroVideoUrl;
     const updated = { ...formData, heroVideoUrl: "" };
     setFormData(updated);
-    await handleSave(updated);
-    toast.success("Video personalizado removido. La web mostrará el video predeterminado.");
+    const ok = await handleSave(updated);
+    if (!ok) {
+      setFormData((prev) => ({ ...prev, heroVideoUrl: previous }));
+    }
   };
 
   if (loading) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
         <Loader2 className="w-10 h-10 animate-spin text-blue-600" />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div role="alert" className="p-6 bg-red-50 border border-red-200 rounded-2xl text-red-700 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <span className="text-sm font-medium">{loadError}</span>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="px-4 py-2 bg-red-600 text-white rounded-xl text-sm font-medium hover:bg-red-700 transition-colors cursor-pointer shrink-0"
+        >
+          Reintentar
+        </button>
       </div>
     );
   }
@@ -377,6 +407,9 @@ export default function AdminSettingsPage() {
 
           </div>
         </div>
+
+        {/* SECCIÓN 2: Galería Quiénes Somos */}
+        {companyId && <AboutGalleryManager companyId={companyId} />}
 
         {/* SECCIÓN 2: Información de la Empresa */}
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">

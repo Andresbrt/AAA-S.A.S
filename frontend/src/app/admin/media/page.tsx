@@ -17,7 +17,7 @@ import {
   Download,
 } from "lucide-react";
 import { toast } from "sonner";
-import { getAdminProjects, getMedia, uploadMedia, deleteMedia, getCompanyInfo, updateCompanySettings, type MediaFile } from "@/lib/api";
+import { getAdminProjects, getMedia, uploadMedia, deleteMedia, getCompanyInfo, updateCompanySettings, type MediaFile, type ProjectDetail } from "@/lib/api";
 import { compressImageToWebp } from "@/lib/image-utils";
 import ImageFramerModal from "@/components/admin/ImageFramerModal";
 
@@ -40,7 +40,7 @@ const TYPE_LABELS: Record<string, string> = {
   BROCHURE: "Brochure PDF",
 };
 
-const ACCEPTED = "image/jpeg,image/png,image/webp,image/gif,image/svg+xml,video/mp4,video/quicktime,video/webm,application/pdf";
+const ACCEPTED = "image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm,application/pdf";
 const MAX_IMAGE_MB = 10;
 const MAX_PDF_MB = 25;
 const MAX_VIDEO_MB = 50;
@@ -48,8 +48,7 @@ const MAX_VIDEO_MB = 50;
 type UploadItem = { name: string; status: "uploading" | "done" | "error"; error?: string };
 
 export default function AdminMediaPage() {
-  const [token, setToken] = useState<string | null>(null);
-  const [projects, setProjects] = useState<any[]>([]);
+  const [projects, setProjects] = useState<ProjectDetail[]>([]);
   const [projectId, setProjectId] = useState("");
   const [mediaType, setMediaType] = useState<string>("GALLERY_IMAGE");
   const [files, setFiles] = useState<MediaFile[]>([]);
@@ -66,46 +65,68 @@ export default function AdminMediaPage() {
   const isUploading = uploads.some((u) => u.status === "uploading");
 
   useEffect(() => {
-    const t = localStorage.getItem("admin_token");
-    if (!t) {
-      window.location.href = "/portal-asesores";
-      return;
-    }
-    setToken(t);
-
+    let active = true;
     getCompanyInfo().then((res) => {
-      if (res?.company?.heroVideoUrl) {
-        setCurrentHeroVideoUrl(res.company.heroVideoUrl);
+      if (active && res.status === "ok" && res.data.company?.heroVideoUrl) {
+        setCurrentHeroVideoUrl(res.data.company.heroVideoUrl);
       }
     });
 
-    getAdminProjects(t)
+    getAdminProjects()
       .then((data) => {
+        if (!active) return;
         const list = data?.content ?? [];
         setProjects(list);
         if (list.length > 0) setProjectId(list[0].id);
       })
-      .finally(() => setLoading(false));
+      .catch((e: unknown) => {
+        if (!active) return;
+        const msg = e instanceof Error ? e.message : "No se pudieron cargar los proyectos";
+        toast.error(msg);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const loadMedia = useCallback(async () => {
-    if (!token || !projectId) return;
+    if (!projectId) return;
     setLoadingMedia(true);
     try {
-      setFiles(await getMedia(token, "PROJECT", projectId));
-    } catch (e: any) {
-      toast.error(e?.message || "No se pudieron cargar los archivos");
+      setFiles(await getMedia("PROJECT", projectId));
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "No se pudieron cargar los archivos";
+      toast.error(msg);
     } finally {
       setLoadingMedia(false);
     }
-  }, [token, projectId]);
+  }, [projectId]);
 
   useEffect(() => {
-    loadMedia();
-  }, [loadMedia]);
+    if (!projectId) return;
+    let active = true;
+    getMedia("PROJECT", projectId)
+      .then((mediaFiles) => {
+        if (active) setFiles(mediaFiles);
+      })
+      .catch((e: unknown) => {
+        if (!active) return;
+        const msg = e instanceof Error ? e.message : "No se pudieron cargar los archivos";
+        toast.error(msg);
+      })
+      .finally(() => {
+        if (active) setLoadingMedia(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
 
   const executeUpload = async (filesToUpload: File[]) => {
-    if (!token || !projectId || filesToUpload.length === 0) return;
+    if (!projectId || filesToUpload.length === 0) return;
 
     setUploads(filesToUpload.map((f) => ({ name: f.name, status: "uploading" })));
     let ok = 0;
@@ -133,11 +154,11 @@ export default function AdminMediaPage() {
           throw new Error(`La imagen supera ${MAX_IMAGE_MB} MB`);
         }
         const resolvedMediaType = isVideo ? "VIDEO" : isPdf ? "BROCHURE" : mediaType;
-        await uploadMedia(token, toUpload, resolvedMediaType, "PROJECT", projectId);
+        await uploadMedia(toUpload, resolvedMediaType, "PROJECT", projectId);
         setStatus("done");
         ok++;
-      } catch (e: any) {
-        setStatus("error", e?.message || "Error al subir");
+      } catch (e: unknown) {
+        setStatus("error", e instanceof Error ? e.message : "Error al subir");
       }
     }
 
@@ -148,7 +169,7 @@ export default function AdminMediaPage() {
   };
 
   const handleFiles = async (fileList: FileList | File[]) => {
-    if (!token || !projectId) {
+    if (!projectId) {
       toast.error("Selecciona un proyecto primero");
       return;
     }
@@ -174,14 +195,14 @@ export default function AdminMediaPage() {
   };
 
   const handleDelete = async (file: MediaFile) => {
-    if (!token || !confirm(`¿Eliminar "${file.originalName}"?`)) return;
+    if (!confirm(`¿Eliminar "${file.originalName}"?`)) return;
     setDeletingId(file.id);
     try {
-      await deleteMedia(token, file.id);
+      await deleteMedia(file.id);
       setFiles((prev) => prev.filter((f) => f.id !== file.id));
       toast.success("Archivo eliminado");
-    } catch (e: any) {
-      toast.error(e?.message || "No se pudo eliminar");
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "No se pudo eliminar");
     } finally {
       setDeletingId(null);
     }
@@ -202,30 +223,30 @@ export default function AdminMediaPage() {
   };
 
   const handleSetHeroVideo = async (file: MediaFile) => {
-    if (!token) return;
     setSettingHeroId(file.id);
     try {
-      const companyData = await getCompanyInfo();
-      if (!companyData || !companyData.company?.id) {
+      const companyRes = await getCompanyInfo();
+      if (companyRes.status !== "ok" || !companyRes.data.company?.id) {
         throw new Error("No se encontró la información de la empresa");
       }
-      await updateCompanySettings(token, companyData.company.id, {
-        name: companyData.company.name || "GRUPO AAA S.A.S",
-        contactEmail: companyData.company.contactEmail || "",
-        contactPhone: companyData.company.contactPhone || "",
-        whatsappNumber: companyData.company.whatsappNumber || "",
-        whatsappMessage: companyData.company.whatsappMessage || "",
-        instagramUrl: companyData.company.instagramUrl || "",
-        facebookUrl: companyData.company.facebookUrl || "",
-        youtubeUrl: companyData.company.youtubeUrl || "",
-        heroTitle: companyData.company.heroTitle || "",
-        heroSubtitle: companyData.company.heroSubtitle || "",
+      const company = companyRes.data.company;
+      await updateCompanySettings(company.id, {
+        name: company.name || "GRUPO AAA S.A.S",
+        contactEmail: company.contactEmail || "",
+        contactPhone: company.contactPhone || "",
+        whatsappNumber: company.whatsappNumber || "",
+        whatsappMessage: company.whatsappMessage || "",
+        instagramUrl: company.instagramUrl || "",
+        facebookUrl: company.facebookUrl || "",
+        youtubeUrl: company.youtubeUrl || "",
+        heroTitle: company.heroTitle || "",
+        heroSubtitle: company.heroSubtitle || "",
         heroVideoUrl: file.url,
       });
       setCurrentHeroVideoUrl(file.url);
       toast.success("¡Video asignado como fondo del Hero principal de la web!");
-    } catch (e: any) {
-      toast.error(e?.message || "Error al asignar video de Hero");
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Error al asignar video de Hero");
     } finally {
       setSettingHeroId(null);
     }
@@ -256,7 +277,11 @@ export default function AdminMediaPage() {
           <select
             id="media-project-select"
             value={projectId}
-            onChange={(e) => setProjectId(e.target.value)}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setProjectId(nextId);
+              setLoadingMedia(Boolean(nextId));
+            }}
             className="px-4 py-2 border border-slate-200 rounded-xl bg-white text-sm font-medium text-slate-700 focus:ring-2 focus:ring-blue-500 outline-none"
           >
             {projects.length === 0 && <option value="">Sin proyectos</option>}
@@ -438,7 +463,18 @@ export default function AdminMediaPage() {
                     </a>
                   ) : (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={f.url} alt={f.altText || f.originalName} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" loading="lazy" />
+                    <img
+                      src={f.url}
+                      alt={f.altText || f.originalName}
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (img.dataset.fallbackApplied === 'true') return;
+                        img.dataset.fallbackApplied = 'true';
+                        img.src = '/images/image-unavailable.svg';
+                      }}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      loading="lazy"
+                    />
                   )}
                   <div className="absolute top-2 left-2 flex flex-col gap-1 z-10">
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-full bg-white/90 text-slate-800 shadow-sm">

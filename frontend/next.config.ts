@@ -1,8 +1,99 @@
 import type { NextConfig } from "next";
+import path from "path";
+
+if (process.env.USE_MOCK_FONTS === "true" && !process.env.NEXT_FONT_GOOGLE_MOCKED_RESPONSES) {
+  try {
+    process.env.NEXT_FONT_GOOGLE_MOCKED_RESPONSES = path.resolve(process.cwd(), "mock-fonts.js");
+  } catch {}
+}
+
+function resolveApiOrigin(isDev: boolean): string {
+  const raw = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (!raw) return "";
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "";
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    if (
+      !isDev &&
+      (hostname === "localhost" ||
+        hostname === "127.0.0.1" ||
+        hostname === "::1" ||
+        hostname === "[::1]")
+    ) {
+      return "";
+    }
+    return parsed.origin;
+  } catch {
+    return "";
+  }
+}
+
+function buildContentSecurityPolicy(): string {
+  const isDev = process.env.NODE_ENV === "development";
+  const apiOrigin = resolveApiOrigin(isDev);
+  const connectSources = Array.from(
+    new Set(
+      [
+        "'self'",
+        ...(isDev ? ["http://localhost:8080", "http://127.0.0.1:8080"] : []),
+        "https://inmobiliaria-api-uzy2.onrender.com",
+        ...(apiOrigin ? [apiOrigin] : []),
+        "https://xvderakdvfvmnuczamla.supabase.co",
+        "https://*.supabase.co",
+        "https://challenges.cloudflare.com",
+        "https://www.google-analytics.com",
+        "https://*.google-analytics.com",
+        "https://*.analytics.google.com",
+        "https://www.googletagmanager.com",
+      ].filter(Boolean)
+    )
+  ).join(" ");
+
+  const devLocalMediaSources = isDev ? " http://localhost:8080 http://127.0.0.1:8080" : "";
+
+  const directives = [
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://challenges.cloudflare.com https://www.googletagmanager.com`,
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    `img-src 'self' blob: data:${devLocalMediaSources} https://images.unsplash.com https://xvderakdvfvmnuczamla.supabase.co https://*.supabase.co https://www.transparenttextures.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com`,
+    `media-src 'self' blob: data:${devLocalMediaSources} https://xvderakdvfvmnuczamla.supabase.co https://*.supabase.co`,
+    "font-src 'self' data: https://fonts.gstatic.com",
+    `connect-src ${connectSources}`,
+    "frame-src 'self' https://challenges.cloudflare.com https://www.google.com https://maps.google.com",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'self'",
+    ...(isDev ? [] : ["upgrade-insecure-requests"]),
+  ];
+
+  return `${directives.join("; ")};`;
+}
+
+const isDevEnv = process.env.NODE_ENV === "development";
 
 const nextConfig: NextConfig = {
   images: {
     remotePatterns: [
+      ...(isDevEnv
+        ? [
+            {
+              protocol: 'http' as const,
+              hostname: '127.0.0.1',
+              port: '8080',
+              pathname: '/api/v1/public/local-storage/**',
+            },
+            {
+              protocol: 'http' as const,
+              hostname: 'localhost',
+              port: '8080',
+              pathname: '/api/v1/public/local-storage/**',
+            },
+          ]
+        : []),
       {
         protocol: 'https',
         hostname: 'images.unsplash.com',
@@ -77,7 +168,7 @@ const nextConfig: NextConfig = {
           },
           {
             key: 'Content-Security-Policy',
-            value: "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' blob: data: https://images.unsplash.com https://xvderakdvfvmnuczamla.supabase.co https://*.supabase.co; media-src 'self' blob: data: https://xvderakdvfvmnuczamla.supabase.co https://*.supabase.co; font-src 'self' https://fonts.gstatic.com; connect-src 'self' http://localhost:8080 https://inmobiliaria-api-uzy2.onrender.com https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com https://www.google.com https://maps.google.com https://*.google.com; base-uri 'self'; form-action 'self';"
+            value: buildContentSecurityPolicy()
           }
         ]
       }

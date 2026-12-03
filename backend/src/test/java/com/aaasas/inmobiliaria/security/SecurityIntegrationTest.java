@@ -10,6 +10,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -28,19 +29,21 @@ class SecurityIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("Admin endpoints require authentication")
+    @DisplayName("Admin endpoints require authentication and return 401 ProblemDetail")
     void adminEndpoints_require_auth() throws Exception {
-        mockMvc.perform(get("/api/v1/admin/users")).andExpect(status().is4xxClientError());
-        mockMvc.perform(get("/api/v1/admin/projects")).andExpect(status().is4xxClientError());
-        mockMvc.perform(get("/api/v1/admin/leads")).andExpect(status().is4xxClientError());
+        mockMvc.perform(get("/api/v1/admin/users"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.title").value("UNAUTHORIZED"));
+        mockMvc.perform(get("/api/v1/admin/projects")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/admin/leads")).andExpect(status().isUnauthorized());
     }
 
     @Test
-    @DisplayName("Admin endpoints with expired/invalid token return 401/403")
+    @DisplayName("Admin endpoints with expired/invalid token return 401")
     void adminEndpoints_invalidToken() throws Exception {
         mockMvc.perform(get("/api/v1/admin/users")
                 .header("Authorization", "Bearer invalid-token"))
-            .andExpect(status().is4xxClientError());
+            .andExpect(status().isUnauthorized());
     }
 
     @Test

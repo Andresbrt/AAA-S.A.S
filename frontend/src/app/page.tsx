@@ -1,4 +1,4 @@
-import { getCompanyInfo, getFeaturedProjects } from '@/lib/api';
+import { DEFAULT_COMPANY_INFO, getCompanyInfo, getFeaturedProjects } from '@/lib/api';
 import PublicNavbar from '@/components/PublicNavbar';
 import PublicFooter from '@/components/PublicFooter';
 import ContactForm from '@/components/ContactForm';
@@ -17,12 +17,24 @@ import HeroContent from '@/components/HeroContent';
 export const revalidate = 60;
 
 export default async function HomePage() {
-  const [companyRes, featuredProjects] = await Promise.all([
+  const [companyRes, featuredRes] = await Promise.all([
     getCompanyInfo(),
-    getFeaturedProjects()
+    getFeaturedProjects(),
   ]);
 
-  const company = companyRes?.company || companyRes;
+  const company =
+    companyRes.status === 'ok'
+      ? companyRes.data.company
+      : DEFAULT_COMPANY_INFO.company;
+  const aboutGallery =
+    companyRes.status === 'ok' && Array.isArray(companyRes.data.aboutGallery)
+      ? companyRes.data.aboutGallery
+      : [];
+  const featuredProjects =
+    featuredRes.status === 'ok' ? featuredRes.data : [];
+  const featuredLoadError = featuredRes.status === 'error';
+  const featuredErrorMessage =
+    featuredRes.status === 'error' ? featuredRes.message : undefined;
 
   return (
     <>
@@ -51,13 +63,18 @@ export default async function HomePage() {
         </section>
 
         {/* 1. PORTAFOLIO DE PROYECTOS */}
-        <ProjectsPortfolio projects={featuredProjects} />
+        <ProjectsPortfolio
+          projects={featuredProjects}
+          loadError={featuredLoadError}
+          errorMessage={featuredErrorMessage}
+          company={company}
+        />
 
         {/* 2. SERVICIOS INMOBILIARIOS */}
         <ServicesSection />
 
         {/* 3. QUIÉNES SOMOS */}
-        <AboutUsSection company={company} />
+        <AboutUsSection company={company} aboutGallery={aboutGallery} />
 
         {/* 4. UBICACIÓN Y CONECTIVIDAD */}
         <LocationSection />

@@ -1,7 +1,31 @@
 "use client";
-import { useEffect, useState } from "react";
-import { getAdminProjects, createProject, updateProject, uploadMedia, deleteProject, ProjectRequest } from "@/lib/api";
-import { Loader2, Plus, Building2, MapPin, Edit3, Trash2, Eye, FileText, UploadCloud, CheckCircle2, ExternalLink, Calculator, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import {
+  getAdminProjects,
+  createProject,
+  updateProject,
+  uploadMedia,
+  deleteProject,
+  type ProjectDetail,
+  type ProjectRequest,
+} from "@/lib/api";
+import {
+  Loader2,
+  Plus,
+  Building2,
+  MapPin,
+  Edit3,
+  Trash2,
+  Eye,
+  FileText,
+  UploadCloud,
+  CheckCircle2,
+  ExternalLink,
+  Calculator,
+  Sparkles,
+  AlertCircle,
+  RotateCw,
+} from "lucide-react";
 import Link from "next/link";
 import Modal from "@/components/admin/Modal";
 import { toast } from "sonner";
@@ -31,9 +55,9 @@ const formatCOP = (val: number): string => {
 };
 
 export default function AdminProjectsPage() {
-  const [projects, setProjects] = useState<any[]>([]);
+  const [projects, setProjects] = useState<ProjectDetail[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formData, setFormData] = useState(DEFAULT_FORM_DATA);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -45,33 +69,61 @@ export default function AdminProjectsPage() {
   const [currentBrochureUrl, setCurrentBrochureUrl] = useState<string | null>(null);
   const [galleryFiles, setGalleryFiles] = useState<FileList | null>(null);
 
-  const fetchProjects = async (token: string) => {
+  const fetchProjects = useCallback(async () => {
     try {
-      const data = await getAdminProjects(token);
-      if (data && data.content) {
+      const data = await getAdminProjects();
+      if (data && Array.isArray(data.content)) {
         setProjects(data.content);
+        setError(null);
       } else {
-        setError(true);
+        setError("Error al cargar los proyectos. Intenta recargar la página.");
       }
-    } catch (err) {
-      setError(true);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Error al cargar los proyectos. Intenta recargar la página."
+      );
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    const token = localStorage.getItem("admin_token");
-    if (!token) {
-      window.location.href = "/portal-asesores";
-      return;
-    }
-    fetchProjects(token);
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    getAdminProjects()
+      .then((data) => {
+        if (!active) return;
+        if (data && Array.isArray(data.content)) {
+          setProjects(data.content);
+          setError(null);
+        } else {
+          setError("Error al cargar los proyectos. Intenta recargar la página.");
+        }
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Error al cargar los proyectos. Intenta recargar la página."
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleRetryProjects = () => {
+    setLoading(true);
+    setError(null);
+    void fetchProjects();
+  };
+
   const handleCreateSubmit = async () => {
-    const token = localStorage.getItem("admin_token");
-    if (!token) return;
     setIsSubmitting(true);
     try {
       let projectId = editingId;
@@ -88,9 +140,9 @@ export default function AdminProjectsPage() {
       };
 
       if (editingId) {
-        await updateProject(token, editingId, payload);
+        await updateProject(editingId, payload);
       } else {
-        const projectResponse = await createProject(token, payload);
+        const projectResponse = await createProject(payload);
         projectId = projectResponse.id;
         // Si hay un error más adelante, no queremos crear duplicados si el usuario vuelve a intentar
         if (projectId) setEditingId(projectId); 
@@ -100,27 +152,28 @@ export default function AdminProjectsPage() {
         try {
           if (mainImageFile) {
             const compressedMain = await compressImageToWebp(mainImageFile);
-            await uploadMedia(token, compressedMain, 'MAIN_IMAGE', 'PROJECT', projectId);
+            await uploadMedia(compressedMain, 'MAIN_IMAGE', 'PROJECT', projectId);
           }
           if (bannerImageFile) {
             const compressedBanner = await compressImageToWebp(bannerImageFile);
-            await uploadMedia(token, compressedBanner, 'BANNER_IMAGE', 'PROJECT', projectId);
+            await uploadMedia(compressedBanner, 'BANNER_IMAGE', 'PROJECT', projectId);
           }
           if (logoImageFile) {
             const compressedLogo = await compressImageToWebp(logoImageFile);
-            await uploadMedia(token, compressedLogo, 'LOGO', 'PROJECT', projectId);
+            await uploadMedia(compressedLogo, 'LOGO', 'PROJECT', projectId);
           }
           if (brochureFile) {
-            await uploadMedia(token, brochureFile, 'BROCHURE', 'PROJECT', projectId, `Brochure ${formData.name}`);
+            await uploadMedia(brochureFile, 'BROCHURE', 'PROJECT', projectId, `Brochure ${formData.name}`);
           }
           if (galleryFiles && galleryFiles.length > 0) {
             for (let i = 0; i < galleryFiles.length; i++) {
                const compressedGallery = await compressImageToWebp(galleryFiles[i]);
-               await uploadMedia(token, compressedGallery, 'GALLERY_IMAGE', 'PROJECT', projectId);
+               await uploadMedia(compressedGallery, 'GALLERY_IMAGE', 'PROJECT', projectId);
             }
           }
-        } catch (mediaErr: any) {
-          toast.warning(`Proyecto guardado, pero falló un archivo multimedia: ${mediaErr?.message || 'Verifica formato y tamaño.'}`, { duration: 8000 });
+        } catch (mediaErr: unknown) {
+          const msg = mediaErr instanceof Error ? mediaErr.message : 'Verifica formato y tamaño.';
+          toast.warning(`Proyecto guardado, pero falló un archivo multimedia: ${msg}`, { duration: 8000 });
           console.error("Error al subir archivos:", mediaErr);
         }
       }
@@ -134,7 +187,7 @@ export default function AdminProjectsPage() {
       setBrochureFile(null);
       setCurrentBrochureUrl(null);
       setGalleryFiles(null);
-      await fetchProjects(token);
+      await fetchProjects();
       toast.success(editingId ? "Proyecto actualizado con éxito" : "Proyecto creado con éxito");
     } catch (err) {
       toast.error("Error al guardar los datos del proyecto. Revisa la información.");
@@ -144,10 +197,10 @@ export default function AdminProjectsPage() {
     }
   };
 
-  const handleEditClick = (project: any) => {
+  const handleEditClick = (project: ProjectDetail) => {
     setFormData({
       name: project.name || '',
-      address: project.address || project.locationName || '',
+      address: project.address || project.location || '',
       mapUrl: project.mapUrl || '',
       status: project.status || 'EN_PLANOS',
       shortDescription: project.description || project.shortDescription || '',
@@ -199,13 +252,11 @@ export default function AdminProjectsPage() {
     if (!window.confirm("¿Estás seguro de que deseas eliminar este proyecto y todos sus lotes asociados? Esta acción no se puede deshacer.")) {
       return;
     }
-    const token = localStorage.getItem("admin_token");
-    if (!token) return;
-    
+
     try {
-      await deleteProject(token, projectId);
+      await deleteProject(projectId);
       toast.success("Proyecto eliminado con éxito");
-      await fetchProjects(token);
+      await fetchProjects();
     } catch (err) {
       toast.error("Error al eliminar el proyecto.");
       console.error(err);
@@ -222,8 +273,19 @@ export default function AdminProjectsPage() {
 
   if (error) {
     return (
-      <div className="p-6 text-red-600 bg-red-50 rounded-xl border border-red-200">
-        Error al cargar los proyectos. Intenta recargar la página.
+      <div role="alert" className="p-6 text-red-700 bg-red-50 rounded-xl border border-red-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+          <span className="text-sm font-medium">{error}</span>
+        </div>
+        <button
+          type="button"
+          onClick={handleRetryProjects}
+          className="inline-flex items-center gap-2 px-4 py-2 bg-red-600 text-white rounded-xl text-sm font-medium hover:bg-red-700 transition-colors cursor-pointer shrink-0"
+        >
+          <RotateCw className="w-4 h-4" />
+          Reintentar
+        </button>
       </div>
     );
   }
@@ -255,7 +317,8 @@ export default function AdminProjectsPage() {
 
   const calcTotalDownPayment = previewBasePrice * (calcDownPaymentPct / 100);
   const calcDownPaymentNet = Math.max(0, calcTotalDownPayment - calcReservation);
-  const calcFinancedBalance = Math.max(0, previewBasePrice - calcTotalDownPayment);
+  const calcTotalPaidDown = calcReservation + calcDownPaymentNet;
+  const calcFinancedBalance = Math.max(0, previewBasePrice - calcTotalPaidDown);
 
   const calcQuota12 = calcInterestFreeMonths > 0
     ? Math.round(calcFinancedBalance / calcInterestFreeMonths)
@@ -323,7 +386,18 @@ export default function AdminProjectsPage() {
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-4">
                         {project.mainImageUrl || project.bannerImageUrl ? (
-                          <img src={project.mainImageUrl || project.bannerImageUrl} alt={project.name} className="w-12 h-12 rounded-lg object-cover bg-slate-100" />
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={project.mainImageUrl || project.bannerImageUrl}
+                            alt={project.name}
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              if (img.dataset.fallbackApplied === 'true') return;
+                              img.dataset.fallbackApplied = 'true';
+                              img.src = '/images/image-unavailable.svg';
+                            }}
+                            className="w-12 h-12 rounded-lg object-cover bg-slate-100"
+                          />
                         ) : (
                           <div className="w-12 h-12 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600 font-bold">
                             {project.name.charAt(0)}
@@ -355,7 +429,7 @@ export default function AdminProjectsPage() {
                     <td className="px-6 py-4">
                       <div className="flex items-center text-sm text-slate-600">
                         <MapPin className="w-4 h-4 mr-1.5 text-slate-400" />
-                        {project.locationName || project.cityName || 'Sin ubicación'}
+                        {project.address || project.cityName || 'Sin ubicación'}
                       </div>
                     </td>
                     <td className="px-6 py-4">
@@ -514,6 +588,7 @@ export default function AdminProjectsPage() {
                   <input 
                     type="number" 
                     id="reservationAmount"
+                    min="0"
                     value={formData.reservationAmount} 
                     onChange={(e) => setFormData({...formData, reservationAmount: e.target.value})} 
                     className="w-full text-sm rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white" 
@@ -530,7 +605,9 @@ export default function AdminProjectsPage() {
                     <input 
                       type="number" 
                       id="downPaymentPercentage"
-                      step="0.5"
+                      min="0"
+                      max="100"
+                      step="0.01"
                       value={formData.downPaymentPercentage} 
                       onChange={(e) => setFormData({...formData, downPaymentPercentage: e.target.value})} 
                       className="w-full text-sm rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white pr-7" 
@@ -549,7 +626,8 @@ export default function AdminProjectsPage() {
                     <input 
                       type="number" 
                       id="monthlyInterestRate"
-                      step="0.1"
+                      min="0"
+                      step="0.01"
                       value={formData.monthlyInterestRate} 
                       onChange={(e) => setFormData({...formData, monthlyInterestRate: e.target.value})} 
                       className="w-full text-sm rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white pr-7" 
@@ -567,6 +645,8 @@ export default function AdminProjectsPage() {
                   <input 
                     type="number" 
                     id="interestFreeMonths"
+                    min="1"
+                    step="1"
                     value={formData.interestFreeMonths} 
                     onChange={(e) => setFormData({...formData, interestFreeMonths: e.target.value})} 
                     className="w-full text-sm rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white" 
@@ -582,6 +662,8 @@ export default function AdminProjectsPage() {
                   <input 
                     type="number" 
                     id="interestMonths"
+                    min="1"
+                    step="1"
                     value={formData.interestMonths} 
                     onChange={(e) => setFormData({...formData, interestMonths: e.target.value})} 
                     className="w-full text-sm rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white" 
@@ -667,7 +749,7 @@ export default function AdminProjectsPage() {
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Logo del Proyecto (Opcional)</label>
               <input 
-                type="file" accept="image/png, image/svg+xml" onChange={(e) => setLogoImageFile(e.target.files?.[0] || null)} 
+                type="file" accept="image/png, image/webp, image/jpeg" onChange={(e) => setLogoImageFile(e.target.files?.[0] || null)} 
                 className="w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
               />
             </div>

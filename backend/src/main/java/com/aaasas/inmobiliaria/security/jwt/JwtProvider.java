@@ -26,16 +26,22 @@ public class JwtProvider {
     }
 
     public static final String CLAIM_TOKEN_TYPE = "token_type";
+    public static final String CLAIM_TOKEN_VERSION = "token_version";
     public static final String TYPE_ACCESS = "access";
     public static final String TYPE_MFA = "mfa";
     private static final long MFA_TOKEN_EXPIRATION_MS = 5 * 60 * 1000; // 5 minutos
 
     public String generateAccessToken(UUID userId, String email, String role) {
+        return generateAccessToken(userId, email, role, 0L);
+    }
+
+    public String generateAccessToken(UUID userId, String email, String role, long tokenVersion) {
         return Jwts.builder()
             .subject(userId.toString())
             .claim("email", email)
             .claim("role", role)
             .claim(CLAIM_TOKEN_TYPE, TYPE_ACCESS)
+            .claim(CLAIM_TOKEN_VERSION, tokenVersion)
             .issuedAt(new Date())
             .expiration(new Date(System.currentTimeMillis() + jwtProperties.accessTokenExpirationMs()))
             .signWith(getSigningKey())
@@ -58,15 +64,27 @@ public class JwtProvider {
 
     /** Devuelve el userId si el token es un token MFA válido y vigente. */
     public Optional<UUID> parseMfaToken(String token) {
-        if (token == null || !validateToken(token)) return Optional.empty();
-        Claims claims = parseClaims(token);
-        if (!TYPE_MFA.equals(claims.get(CLAIM_TOKEN_TYPE, String.class))) return Optional.empty();
-        return Optional.of(UUID.fromString(claims.getSubject()));
+        return parseClaimsSafely(token)
+            .filter(claims -> TYPE_MFA.equals(claims.get(CLAIM_TOKEN_TYPE, String.class)))
+            .map(Claims::getSubject)
+            .flatMap(subject -> {
+                try {
+                    return Optional.of(UUID.fromString(subject));
+                } catch (IllegalArgumentException ex) {
+                    return Optional.empty();
+                }
+            });
     }
 
     /** Solo los tokens de tipo "access" autentican peticiones. */
     public boolean isAccessToken(String token) {
-        return TYPE_ACCESS.equals(parseClaims(token).get(CLAIM_TOKEN_TYPE, String.class));
+        return parseClaimsSafely(token)
+            .map(JwtProvider::isAccessClaims)
+            .orElse(false);
+    }
+
+    public static boolean isAccessClaims(Claims claims) {
+        return claims != null && TYPE_ACCESS.equals(claims.get(CLAIM_TOKEN_TYPE, String.class));
     }
 
     public String generateRefreshToken() {
@@ -74,20 +92,47 @@ public class JwtProvider {
     }
 
     public String getUserIdFromToken(String token) {
-        return parseClaims(token).getSubject();
+        return parseClaimsSafely(token)
+            .map(Claims::getSubject)
+            .orElse(null);
     }
 
     public String getEmailFromToken(String token) {
-        return parseClaims(token).get("email", String.class);
+        return parseClaimsSafely(token)
+            .map(claims -> claims.get("email", String.class))
+            .orElse(null);
+    }
+
+    public Optional<Long> getTokenVersionFromToken(String token) {
+        return parseClaimsSafely(token).flatMap(JwtProvider::extractTokenVersion);
+    }
+
+    public static Optional<Long> extractTokenVersion(Claims claims) {
+        if (claims == null) {
+            return Optional.empty();
+        }
+        Object raw = claims.get(CLAIM_TOKEN_VERSION);
+        if (raw instanceof Number number) {
+            return Optional.of(number.longValue());
+        }
+        return Optional.empty();
     }
 
     public boolean validateToken(String token) {
+        return parseClaimsSafely(token).isPresent();
+    }
+
+    public Optional<Claims> parseClaimsSafely(String token) {
+        if (token == null || token.isBlank()) {
+            return Optional.empty();
+        }
         try {
-            Jwts.parser()
+            Claims claims = Jwts.parser()
                 .verifyWith(getSigningKey())
                 .build()
-                .parseSignedClaims(token);
-            return true;
+                .parseSignedClaims(token)
+                .getPayload();
+            return Optional.of(claims);
         } catch (SecurityException ex) {
             log.warn("Invalid JWT signature");
         } catch (MalformedJwtException ex) {
@@ -96,17 +141,9 @@ public class JwtProvider {
             log.warn("Expired JWT token");
         } catch (UnsupportedJwtException ex) {
             log.warn("Unsupported JWT token");
-        } catch (IllegalArgumentException ex) {
-            log.warn("JWT claims string is empty");
+        } catch (JwtException | IllegalArgumentException ex) {
+            log.warn("Invalid JWT token: {}", ex.getClass().getSimpleName());
         }
-        return false;
-    }
-
-    private Claims parseClaims(String token) {
-        return Jwts.parser()
-            .verifyWith(getSigningKey())
-            .build()
-            .parseSignedClaims(token)
-            .getPayload();
+        return Optional.empty();
     }
 }

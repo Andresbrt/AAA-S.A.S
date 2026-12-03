@@ -1,13 +1,17 @@
 package com.aaasas.inmobiliaria.media.infrastructure;
 
 import com.aaasas.inmobiliaria.media.domain.FileStoragePort;
+import com.aaasas.inmobiliaria.shared.exception.BusinessRuleException;
 import com.aaasas.inmobiliaria.shared.exception.FileStorageException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.*;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 import java.io.InputStream;
@@ -23,20 +27,85 @@ public class SupabaseStorageAdapter implements FileStoragePort {
     private static final Logger log = LoggerFactory.getLogger(SupabaseStorageAdapter.class);
 
     @Value("${app.supabase.url:}")
-    private String supabaseUrl;
+    private String supabaseUrl = "";
 
     @Value("${app.supabase.key:}")
-    private String supabaseKey;
+    private String supabaseKey = "";
 
     @Value("${app.supabase.bucket:media}")
-    private String bucket;
+    private String bucket = "media";
 
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate;
+
+    @Autowired
+    public SupabaseStorageAdapter() {
+        this(createRestTemplate());
+    }
+
+    SupabaseStorageAdapter(RestTemplate restTemplate) {
+        this.restTemplate = restTemplate;
+    }
+
+    RestTemplate getRestTemplate() {
+        return restTemplate;
+    }
+
+    private static RestTemplate createRestTemplate() {
+        var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(10000);
+        factory.setReadTimeout(60000);
+        return new RestTemplate(factory);
+    }
+
+    @Value("${app.storage.staging-bucket:}")
+    private String stagingBucket = "";
+
+    private String bucketFor(String key) {
+        return key.startsWith("pending/")
+            ? (stagingBucket == null || stagingBucket.isBlank() ? bucket + "-pending" : stagingBucket)
+            : bucket;
+    }
+
+    @Override
+    public byte[] read(String key, long maxBytes) {
+        String url = String.format("%s/storage/v1/object/%s/%s", supabaseUrl, bucketFor(key), key);
+        try {
+            return restTemplate.execute(url, HttpMethod.GET, request -> {
+                request.getHeaders().setBearerAuth(supabaseKey);
+                request.getHeaders().set("apikey", supabaseKey);
+            }, response -> {
+                InputStream body = response.getBody();
+                if (body == null) {
+                    return new byte[0];
+                }
+                byte[] bytes = body.readNBytes(Math.toIntExact(maxBytes + 1));
+                if (bytes.length > maxBytes) {
+                    throw new BusinessRuleException(
+                        "El archivo almacenado supera el tamaño autorizado.",
+                        "UPLOAD_SIZE_EXCEEDED"
+                    );
+                }
+                return bytes;
+            });
+        } catch (HttpStatusCodeException e) {
+            if (e.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
+                throw new BusinessRuleException(
+                    "El archivo temporal no existe en el almacenamiento.",
+                    "UPLOAD_OBJECT_NOT_FOUND"
+                );
+            }
+            throw new FileStorageException("No se pudo leer el archivo almacenado en Supabase: " + key, e);
+        } catch (FileStorageException e) {
+            throw e;
+        } catch (RestClientException e) {
+            throw new FileStorageException("No se pudo leer el archivo almacenado en Supabase: " + key, e);
+        }
+    }
 
     @Override
     public String upload(String key, InputStream inputStream, long contentLength, String contentType) {
         try {
-            String url = String.format("%s/storage/v1/object/%s/%s", supabaseUrl, bucket, key);
+            String url = String.format("%s/storage/v1/object/%s/%s", supabaseUrl, bucketFor(key), key);
 
             HttpHeaders headers = new HttpHeaders();
             headers.set("Authorization", "Bearer " + supabaseKey);
@@ -60,7 +129,7 @@ public class SupabaseStorageAdapter implements FileStoragePort {
     @Override
     public void delete(String key) {
         try {
-            String url = String.format("%s/storage/v1/object/%s/%s", supabaseUrl, bucket, key);
+            String url = String.format("%s/storage/v1/object/%s/%s", supabaseUrl, bucketFor(key), key);
             HttpHeaders headers = new HttpHeaders();
             headers.set("Authorization", "Bearer " + supabaseKey);
             headers.set("apikey", supabaseKey);
@@ -73,14 +142,15 @@ public class SupabaseStorageAdapter implements FileStoragePort {
 
     @Override
     public String getPublicUrl(String key) {
-        return String.format("%s/storage/v1/object/public/%s/%s", supabaseUrl, bucket, key);
+        if (key.startsWith("pending/")) return "";
+        return String.format("%s/storage/v1/object/public/%s/%s", supabaseUrl, bucketFor(key), key);
     }
 
     @Override
     public String getPresignedUrl(String key, int expirationMinutes) {
         // Supabase signed URLs via API
         return String.format("%s/storage/v1/object/sign/%s/%s?expiresIn=%d",
-            supabaseUrl, bucket, key, expirationMinutes * 60);
+            supabaseUrl, bucketFor(key), key, expirationMinutes * 60);
     }
 
     @Override
@@ -89,7 +159,7 @@ public class SupabaseStorageAdapter implements FileStoragePort {
             throw new FileStorageException("Supabase Storage no está configurado para subidas directas.");
         }
         try {
-            String signUrl = String.format("%s/storage/v1/object/upload/sign/%s/%s", supabaseUrl, bucket, key);
+            String signUrl = String.format("%s/storage/v1/object/upload/sign/%s/%s", supabaseUrl, bucketFor(key), key);
 
             HttpHeaders headers = new HttpHeaders();
             headers.set("Authorization", "Bearer " + supabaseKey);

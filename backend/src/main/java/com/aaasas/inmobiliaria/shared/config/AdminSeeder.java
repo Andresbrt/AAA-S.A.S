@@ -37,8 +37,8 @@ public class AdminSeeder {
     @Bean
     public ApplicationRunner seedAdmin() {
         return args -> {
-            if (adminPassword == null || adminPassword.isBlank()) {
-                log.warn("ADMIN_PASSWORD not set. Skipping admin seed.");
+            if (adminEmail == null || adminEmail.isBlank() || adminPassword == null || adminPassword.isBlank()) {
+                log.warn("ADMIN_EMAIL or ADMIN_PASSWORD not set. Skipping admin seed.");
                 return;
             }
 

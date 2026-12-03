@@ -66,6 +66,7 @@ export default function FAQSection() {
           <div className="relative max-w-xl mx-auto mb-10">
             <input 
               type="text" 
+              aria-label="Buscar en preguntas frecuentes"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="¿Qué quieres saber? (ej: escrituras, agua, cuotas, playa...)"
@@ -99,30 +100,42 @@ export default function FAQSection() {
 
         {/* Accordion */}
         <div className="space-y-4">
-          {filteredFaqs.map((faq, idx) => (
-            <div key={idx} className={`border ${openIndex === idx ? 'border-[var(--color-caribbean-blue)] shadow-md' : 'border-gray-200'} rounded-2xl overflow-hidden transition-all duration-300`}>
-              <button 
-                onClick={() => setOpenIndex(openIndex === idx ? null : idx)}
-                className="w-full px-6 py-5 flex items-center justify-between text-left bg-white focus:outline-none"
-              >
-                <div className="flex items-center gap-4">
-                  <span className={`text-sm font-bold ${openIndex === idx ? 'text-[var(--color-caribbean-blue)]' : 'text-gray-400'}`}>
-                    0{idx + 1}
-                  </span>
-                  <span className={`text-sm md:text-base font-bold ${openIndex === idx ? 'text-[var(--color-caribbean-dark)]' : 'text-gray-700'}`}>
-                    {faq.question}
-                  </span>
+          {filteredFaqs.map((faq, idx) => {
+            const isOpen = openIndex === idx;
+            const buttonId = `faq-button-${idx}`;
+            const panelId = `faq-panel-${idx}`;
+            return (
+              <div key={idx} className={`border ${isOpen ? 'border-[var(--color-caribbean-blue)] shadow-md' : 'border-gray-200'} rounded-2xl overflow-hidden transition-all duration-300`}>
+                <button
+                  id={buttonId}
+                  type="button"
+                  aria-expanded={isOpen}
+                  aria-controls={panelId}
+                  onClick={() => setOpenIndex(isOpen ? null : idx)}
+                  className="w-full px-6 py-5 flex items-center justify-between text-left bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-caribbean-blue)]"
+                >
+                  <div className="flex items-center gap-4">
+                    <span className={`text-sm font-bold ${isOpen ? 'text-[var(--color-caribbean-blue)]' : 'text-gray-400'}`}>
+                      0{idx + 1}
+                    </span>
+                    <span className={`text-sm md:text-base font-bold ${isOpen ? 'text-[var(--color-caribbean-dark)]' : 'text-gray-700'}`}>
+                      {faq.question}
+                    </span>
+                  </div>
+                  <ChevronDown className={`w-5 h-5 transform transition-transform duration-300 text-black ${isOpen ? 'rotate-180' : ''}`} />
+                </button>
+                
+                <div
+                  id={panelId}
+                  role="region"
+                  aria-labelledby={buttonId}
+                  className={`px-6 md:px-14 pb-5 text-gray-500 text-sm leading-relaxed transition-all duration-300 ${isOpen ? 'block' : 'hidden'}`}
+                >
+                  {faq.answer}
                 </div>
-                <ChevronDown className={`w-5 h-5 transform transition-transform duration-300 text-black ${openIndex === idx ? 'rotate-180' : ''}`} />
-              </button>
-              
-              <div 
-                className={`px-6 md:px-14 pb-5 text-gray-500 text-sm leading-relaxed transition-all duration-300 ${openIndex === idx ? 'block' : 'hidden'}`}
-              >
-                {faq.answer}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
         
         <div className="text-center mt-12">

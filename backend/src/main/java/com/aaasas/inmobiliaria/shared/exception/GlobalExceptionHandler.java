@@ -3,13 +3,17 @@ package com.aaasas.inmobiliaria.shared.exception;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.net.URI;
 import java.time.Instant;
@@ -23,6 +27,19 @@ import java.util.Map;
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<ProblemDetail> handleRateLimitExceeded(RateLimitExceededException ex) {
+        log.warn("Rate limit exceeded: retryAfter={}s", ex.getRetryAfterSeconds());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
+        problem.setTitle(ex.getErrorCode());
+        problem.setType(URI.create("https://api.aaasas.com/errors/" + ex.getErrorCode().toLowerCase()));
+        problem.setProperty("retryAfterSeconds", ex.getRetryAfterSeconds());
+        problem.setProperty("timestamp", Instant.now());
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+            .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+            .body(problem);
+    }
 
     @ExceptionHandler(BusinessException.class)
     public ProblemDetail handleBusinessException(BusinessException ex) {
@@ -158,6 +175,18 @@ public class GlobalExceptionHandler {
         );
         problem.setTitle("CONCURRENT_MODIFICATION_CONFLICT");
         problem.setType(URI.create("https://api.aaasas.com/errors/concurrent-conflict"));
+        problem.setProperty("timestamp", Instant.now());
+        return problem;
+    }
+
+    @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})
+    public ProblemDetail handleNotFound(Exception ex) {
+        log.warn("Route or resource not found: {}", ex.getMessage());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+            HttpStatus.NOT_FOUND, "Recurso o ruta no encontrada."
+        );
+        problem.setTitle("NOT_FOUND");
+        problem.setType(URI.create("https://api.aaasas.com/errors/not-found"));
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }

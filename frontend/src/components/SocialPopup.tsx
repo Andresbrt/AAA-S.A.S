@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
+import { CONSENT_CHANGE_EVENT, getCookieConsent } from '@/lib/analytics';
 import { PiInstagramLogoLight, PiTiktokLogoLight, PiFacebookLogoLight, PiX } from 'react-icons/pi';
 
 export default function SocialPopup() {
@@ -17,22 +18,27 @@ export default function SocialPopup() {
       return;
     }
 
-    // Verificar si ya se mostró en esta sesión
-    const hasSeenPopup = sessionStorage.getItem('hasSeenSocialPopup');
-    
-    if (!hasSeenPopup) {
-      // Mostrar después de 3 segundos
-      const timer = setTimeout(() => {
-        setIsOpen(true);
-      }, 3000);
-      
-      return () => clearTimeout(timer);
-    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (timer) clearTimeout(timer);
+      // Let visitors make their privacy choice before displaying promotional UI.
+      if (getCookieConsent() === null) return;
+      try {
+        if (sessionStorage.getItem('hasSeenSocialPopup')) return;
+      } catch { return; }
+      timer = setTimeout(() => setIsOpen(true), 3000);
+    };
+    schedule();
+    window.addEventListener(CONSENT_CHANGE_EVENT, schedule);
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener(CONSENT_CHANGE_EVENT, schedule);
+    };
   }, [pathname]);
 
   const closePopup = () => {
     setIsOpen(false);
-    sessionStorage.setItem('hasSeenSocialPopup', 'true');
+    try { sessionStorage.setItem('hasSeenSocialPopup', 'true'); } catch { /* Storage may be unavailable. */ }
   };
 
   if (
@@ -59,7 +65,9 @@ export default function SocialPopup() {
         </div>
 
         {/* Close Button */}
-        <button 
+        <button
+          type="button"
+          aria-label="Cerrar invitación a redes sociales"
           onClick={closePopup}
           className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center bg-white hover:bg-gray-100 text-black rounded-full transition-colors z-20 shadow-md"
         >

@@ -90,6 +90,7 @@ spring:
 # ═══════════════════════════════════════════════════════════════
 server:
   port: ${PORT:8080}
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
   error:
     include-message: always
     include-binding-errors: always
@@ -142,6 +143,8 @@ app:
 
   storage:
     provider: ${STORAGE_PROVIDER:supabase}
+    staging-bucket: ${STORAGE_STAGING_BUCKET:}
+    direct-upload-enabled: ${STORAGE_DIRECT_UPLOAD_ENABLED:false}
 
   # ── Supabase Storage ─────────────────────────────────────────
   supabase:
@@ -153,21 +156,52 @@ app:
     email: ${ADMIN_EMAIL:}
     password: ${ADMIN_PASSWORD:}
     name: ${ADMIN_NAME:Super Admin}
+    seed-required: ${ADMIN_SEED_REQUIRED:false}
 
+  security:
+    trust-proxy-headers: ${TRUST_PROXY_HEADERS:false}
+    trusted-proxies: ${TRUSTED_PROXIES:127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10}
+
+  # Limitación de peticiones en memoria por instancia JVM (Bucket4j + Caffeine).
+  # Nota operativa: los contadores se reinician al redesplegar y no se comparten
+  # entre múltiples réplicas horizontales sin un almacén distribuido.
   rate-limit:
+    cache:
+      max-size: ${RATE_LIMIT_CACHE_MAX_SIZE:10000}
+      expire-after-access-minutes: ${RATE_LIMIT_CACHE_TTL_MINUTES:15}
     login:
-      capacity: 10
-      refill-tokens: 10
-      refill-duration-seconds: 60
+      capacity: ${RATE_LIMIT_LOGIN_CAPACITY:10}
+      refill-tokens: ${RATE_LIMIT_LOGIN_REFILL_TOKENS:10}
+      refill-duration-seconds: ${RATE_LIMIT_LOGIN_REFILL_SECONDS:60}
+    mfa:
+      capacity: ${RATE_LIMIT_MFA_CAPACITY:10}
+      refill-tokens: ${RATE_LIMIT_MFA_REFILL_TOKENS:10}
+      refill-duration-seconds: ${RATE_LIMIT_MFA_REFILL_SECONDS:60}
+    refresh:
+      capacity: ${RATE_LIMIT_REFRESH_CAPACITY:30}
+      refill-tokens: ${RATE_LIMIT_REFRESH_REFILL_TOKENS:30}
+      refill-duration-seconds: ${RATE_LIMIT_REFRESH_REFILL_SECONDS:60}
+    logout:
+      capacity: ${RATE_LIMIT_LOGOUT_CAPACITY:20}
+      refill-tokens: ${RATE_LIMIT_LOGOUT_REFILL_TOKENS:20}
+      refill-duration-seconds: ${RATE_LIMIT_LOGOUT_REFILL_SECONDS:60}
+    change-password:
+      capacity: ${RATE_LIMIT_CHANGE_PASSWORD_CAPACITY:5}
+      refill-tokens: ${RATE_LIMIT_CHANGE_PASSWORD_REFILL_TOKENS:5}
+      refill-duration-seconds: ${RATE_LIMIT_CHANGE_PASSWORD_REFILL_SECONDS:60}
     lead:
-      capacity: 5
-      refill-tokens: 5
-      refill-duration-seconds: 60
+      capacity: ${RATE_LIMIT_LEAD_CAPACITY:5}
+      refill-tokens: ${RATE_LIMIT_LEAD_REFILL_TOKENS:5}
+      refill-duration-seconds: ${RATE_LIMIT_LEAD_REFILL_SECONDS:60}
     brochure:
-      capacity: 5
-      refill-tokens: 5
-      refill-duration-seconds: 60
+      capacity: ${RATE_LIMIT_BROCHURE_CAPACITY:5}
+      refill-tokens: ${RATE_LIMIT_BROCHURE_REFILL_TOKENS:5}
+      refill-duration-seconds: ${RATE_LIMIT_BROCHURE_REFILL_SECONDS:60}
 
   turnstile:
     secret-key: ${TURNSTILE_SECRET_KEY:}
+    connect-timeout-ms: ${TURNSTILE_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${TURNSTILE_READ_TIMEOUT_MS:5000}
+    allowed-hostnames: ${TURNSTILE_ALLOWED_HOSTNAMES:}
+    expected-action: ${TURNSTILE_EXPECTED_ACTION:}
 

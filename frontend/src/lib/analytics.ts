@@ -1,26 +1,72 @@
 export const GA_MEASUREMENT_ID = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID;
 
-// Declare global gtag interface on window
+export const COOKIE_CONSENT_KEY = 'cookie_consent';
+export const CONSENT_CHANGE_EVENT = 'aaa:cookie-consent-change';
+export const COOKIE_BANNER_VISIBILITY_EVENT = 'aaa:cookie-banner-visibility';
+export type CookieConsentStatus = 'accepted' | 'rejected';
+
 declare global {
   interface Window {
     gtag?: (
       command: 'config' | 'event' | 'js' | 'consent',
-      targetIdOrAction: string | Date | Record<string, any>,
-      options?: Record<string, any>
+      targetIdOrAction: string | Date | Record<string, unknown>,
+      options?: Record<string, unknown>
     ) => void;
-    dataLayer?: any[];
+    dataLayer?: unknown[];
+    [key: `ga-disable-${string}`]: boolean | undefined;
   }
 }
 
+export function getCookieConsent(): CookieConsentStatus | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const val = window.localStorage.getItem(COOKIE_CONSENT_KEY);
+    if (val === 'accepted' || val === 'rejected') {
+      return val;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCookieConsent(status: CookieConsentStatus): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(COOKIE_CONSENT_KEY, status);
+  } catch {
+    // Ignore storage quota/privacy mode failures
+  }
+  window.dispatchEvent(
+    new CustomEvent<CookieConsentStatus>(CONSENT_CHANGE_EVENT, { detail: status })
+  );
+}
+
+export function hasAnalyticsConsent(): boolean {
+  return getCookieConsent() === 'accepted';
+}
+
+export function isAnalyticsExcludedPath(pathname?: string | null): boolean {
+  if (!pathname) return false;
+  return (
+    pathname.startsWith('/admin') ||
+    pathname.startsWith('/portal-asesores') ||
+    pathname.startsWith('/login')
+  );
+}
+
 /**
- * Log pageviews to Google Analytics 4
+ * Log pageviews to Google Analytics 4 (only with explicit consent and on public routes)
  */
 export const pageview = (url: string) => {
   if (typeof window === 'undefined') return;
+  if (!hasAnalyticsConsent() || isAnalyticsExcludedPath(window.location.pathname)) return;
 
   if (GA_MEASUREMENT_ID && window.gtag) {
-    window.gtag('config', GA_MEASUREMENT_ID, {
+    window.gtag('event', 'page_view', {
       page_path: url,
+      page_location: window.location.href,
+      page_title: document.title,
     });
   } else if (process.env.NODE_ENV === 'development') {
     console.debug(`[GA4 Debug] Pageview: ${url}`);
@@ -28,13 +74,14 @@ export const pageview = (url: string) => {
 };
 
 /**
- * Generic event tracker for Google Analytics 4
+ * Generic event tracker for Google Analytics 4 (only with explicit consent and on public routes)
  */
 export const trackEvent = (
   eventName: string,
-  eventParams: Record<string, any> = {}
+  eventParams: Record<string, unknown> = {}
 ) => {
   if (typeof window === 'undefined') return;
+  if (!hasAnalyticsConsent() || isAnalyticsExcludedPath(window.location.pathname)) return;
 
   if (GA_MEASUREMENT_ID && window.gtag) {
     window.gtag('event', eventName, eventParams);

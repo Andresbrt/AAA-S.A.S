@@ -1,5 +1,7 @@
 package com.aaasas.inmobiliaria.user.application;
 
+import com.aaasas.inmobiliaria.auth.infrastructure.RefreshTokenRepository;
+import com.aaasas.inmobiliaria.shared.exception.BusinessRuleException;
 import com.aaasas.inmobiliaria.shared.exception.DuplicateResourceException;
 import com.aaasas.inmobiliaria.shared.exception.ResourceNotFoundException;
 import com.aaasas.inmobiliaria.user.api.CreateUserRequest;
@@ -13,6 +15,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -22,6 +26,7 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final RefreshTokenRepository refreshTokenRepository;
 
     @Transactional(readOnly = true)
     public List<UserResponse> findAll() {
@@ -41,6 +46,13 @@ public class UserService {
 
     @Transactional
     public UserResponse create(CreateUserRequest request) {
+        if (request == null || request.password() == null
+                || request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new BusinessRuleException(
+                "La contraseña no puede superar los 72 bytes en UTF-8.",
+                "PASSWORD_TOO_LONG"
+            );
+        }
         if (userRepository.existsByEmail(request.email())) {
             throw new DuplicateResourceException("Usuario", "email", request.email());
         }
@@ -59,17 +71,40 @@ public class UserService {
     @Transactional
     public UserResponse update(UUID id, UpdateUserRequest request) {
         User user = userRepository.findById(id)
+            .filter(u -> u.getDeletedAt() == null)
             .orElseThrow(() -> new ResourceNotFoundException("Usuario", "id", id));
+
+        boolean revokeActiveTokens = false;
 
         if (request.email() != null && !request.email().equals(user.getEmail())) {
             if (userRepository.existsByEmail(request.email())) {
                 throw new DuplicateResourceException("Usuario", "email", request.email());
             }
             user.setEmail(request.email());
+            revokeActiveTokens = true;
         }
-        if (request.name() != null) user.setName(request.name());
-        if (request.role() != null) user.setRole(Role.valueOf(request.role()));
-        if (request.active() != null) user.setActive(request.active());
+        if (request.name() != null) {
+            user.setName(request.name());
+        }
+        if (request.role() != null) {
+            Role newRole = Role.valueOf(request.role());
+            if (!newRole.equals(user.getRole())) {
+                user.setRole(newRole);
+                revokeActiveTokens = true;
+            }
+        }
+        if (request.active() != null) {
+            boolean wasActive = user.isActive();
+            user.setActive(request.active());
+            if (wasActive && !request.active()) {
+                revokeActiveTokens = true;
+            }
+        }
+
+        if (revokeActiveTokens) {
+            user.incrementTokenVersion();
+            refreshTokenRepository.revokeAllByUserId(user.getId());
+        }
 
         return toResponse(userRepository.save(user));
     }
@@ -77,9 +112,13 @@ public class UserService {
     @Transactional
     public void delete(UUID id) {
         User user = userRepository.findById(id)
+            .filter(u -> u.getDeletedAt() == null)
             .orElseThrow(() -> new ResourceNotFoundException("Usuario", "id", id));
-        user.setDeletedAt(java.time.LocalDateTime.now());
+        user.setDeletedAt(LocalDateTime.now());
+        user.setActive(false);
+        user.incrementTokenVersion();
         userRepository.save(user);
+        refreshTokenRepository.revokeAllByUserId(user.getId());
     }
 
     private UserResponse toResponse(User user) {

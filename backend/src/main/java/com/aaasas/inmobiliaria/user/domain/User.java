@@ -60,6 +60,15 @@ public class User extends AuditableEntity {
     @Column(name = "mfa_last_used_step")
     private Long mfaLastUsedStep;
 
+    /** Versión incremental para invalidación inmediata de access tokens JWT. */
+    @Column(name = "token_version", nullable = false)
+    @Builder.Default
+    private long tokenVersion = 0L;
+
+    public void incrementTokenVersion() {
+        this.tokenVersion++;
+    }
+
     public boolean isAccountLocked() {
         return lockedUntil != null && lockedUntil.isAfter(LocalDateTime.now());
     }

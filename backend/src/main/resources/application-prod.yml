@@ -4,8 +4,8 @@
 spring:
   datasource:
     url: ${DATABASE_URL}
-    username: ${DATABASE_USERNAME:}
-    password: ${DATABASE_PASSWORD:}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
     hikari:
       maximum-pool-size: ${DB_POOL_MAX:5}
       minimum-idle: ${DB_POOL_MIN:2}
@@ -15,11 +15,13 @@ spring:
   jpa:
     show-sql: false
 
+  # Si SMTP_HOST no se define, queda localhost (no bloquea arranque mientras mail health esté deshabilitado).
+  # Si se define un SMTP externo real, ProductionSecurityValidator exige SMTP_USERNAME y SMTP_PASSWORD reales.
   mail:
     host: ${SMTP_HOST:localhost}
     port: ${SMTP_PORT:587}
-    username: ${SMTP_USERNAME:mock}
-    password: ${SMTP_PASSWORD:mock}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
     properties:
       mail:
         smtp:
@@ -27,6 +29,28 @@ spring:
           starttls:
             enable: true
 
+server:
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      remote-ip-header: True-Client-IP
+      protocol-header: X-Forwarded-Proto
+      port-header: X-Forwarded-Port
+      internal-proxies: ${TRUSTED_PROXY_REGEX:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|0:0:0:0:0:0:0:1|::1}
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+  mfa:
+    encryption-key: ${MFA_ENCRYPTION_KEY}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS}
+  security:
+    trust-proxy-headers: ${TRUST_PROXY_HEADERS:true}
+  turnstile:
+    secret-key: ${TURNSTILE_SECRET_KEY}
+    allowed-hostnames: ${TURNSTILE_ALLOWED_HOSTNAMES:}
+    expected-action: ${TURNSTILE_EXPECTED_ACTION:}
 
 springdoc:
   swagger-ui:

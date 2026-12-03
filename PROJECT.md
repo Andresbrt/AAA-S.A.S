@@ -30,8 +30,8 @@ The Interactive Financing Calculator provides end-to-end parametric financing ca
 |---|------|-------|-------------|--------|
 | M1 | Backend & Database Architecture | Flyway V25, `Project.java`, DTO records, `ProjectService`, and `ProjectServiceTest` | none | DONE |
 | M2 | Admin Panel Projects Modal & Live Preview | `frontend/src/lib/api.ts`, `frontend/src/app/admin/projects/page.tsx` inputs and live preview card | M1 Contract | DONE |
-| M3 | Public Interactive Financing Calculator & Master Plan | `frontend/src/app/proyectos/[slug]/page.tsx`, `InteractiveMasterPlan.tsx`, `FinancingCalculator.tsx`, WhatsApp CTA | M1 Contract, M2 | PLANNED |
-| M4 | Final Milestone: 100% E2E Pass & Adversarial Hardening | Phase 1 (Tiers 1-4 E2E validation) + Phase 2 (Tier 5 Adversarial Coverage Hardening) | M1, M2, M3 | PLANNED |
+| M3 | Public Interactive Financing Calculator & Master Plan | `frontend/src/app/proyectos/[slug]/page.tsx`, `InteractiveMasterPlan.tsx`, `FinancingCalculator.tsx`, WhatsApp CTA | M1 Contract, M2 | DONE |
+| M4 | Final Milestone: 100% E2E Pass & Adversarial Hardening | Phase 1 (Tiers 1-4 E2E validation) + Phase 2 (Tier 5 Adversarial Coverage Hardening) | M1, M2, M3 | DONE |
 
 ## Interface Contracts
 
@@ -78,3 +78,12 @@ The Interactive Financing Calculator provides end-to-end parametric financing ca
 - Frontend Master Plan: `frontend/src/components/InteractiveMasterPlan.tsx`
 - Frontend Financing Calculator: `frontend/src/components/FinancingCalculator.tsx`
 - Frontend E2E Tests: `frontend/e2e/financing-calculator.spec.ts`
+
+
+## Security and Stability Remediation — 2026-11-30
+
+Se retomaron y conservaron los cambios previos. M1 (seguridad backend) y M3 (sesión BFF/CSP/consentimiento) revalidados; M2 (integridad de medios y confirmación de subidas) y M4 (API, inventario, imágenes y accesibilidad) implementados. M5 cuenta con regresión local y mantiene pendientes las verificaciones de PostgreSQL/Testcontainers y almacenamiento remoto.
+
+Informe y condiciones de despliegue: [SECURITY_STABILITY_REMEDIATION.md](backend/docs/SECURITY_STABILITY_REMEDIATION.md).
+
+Contrato de subida directa: `PresignedUploadResponse.uploadId` es obligatorio para confirmar; servidor conserva metadatos y valida bytes; URL definitiva derivada por el servidor. Migración V28. Subida directa deshabilitada por defecto hasta configurar bucket temporal privado; multipart permanece disponible.

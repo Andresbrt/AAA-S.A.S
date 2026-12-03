@@ -18,6 +18,9 @@ public interface FileStoragePort {
      */
     void delete(String key);
 
+    /** Read at most maxBytes + 1 bytes; reject oversized objects. */
+    byte[] read(String key, long maxBytes);
+
     /**
      * Get a public URL for the file.
      */

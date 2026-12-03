@@ -1,13 +1,16 @@
 'use client';
+
+import { resolveProjectCardImage } from '@/lib/project-media';
 import { useState } from 'react';
-import Image from 'next/image';
-import Link from 'next/link';
-import { PiWhatsappLogoLight, PiFileTextLight, PiMapPinLight } from 'react-icons/pi';
-import { Waves } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import Image from '@/components/ResilientImage';
+import { PiWhatsappLogoLight, PiFileTextLight } from 'react-icons/pi';
+import { Waves, AlertCircle, RotateCw } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { buildWhatsAppUrl } from '@/lib/contact';
+import { buildWhatsAppUrl, COMPANY_PHONE_DISPLAY } from '@/lib/contact';
 import { trackLotSelect, trackWhatsAppClick } from '@/lib/analytics';
-import FinancingCalculator from './FinancingCalculator';
+import type { ProjectDetail, ProjectSummary, PropertyItem } from '@/lib/api';
+import FinancingCalculator, { type LotInfo } from './FinancingCalculator';
 
 export interface Lot {
   id: string | number;
@@ -93,17 +96,31 @@ const defaultCoralesLots: Lot[] = [
   { id: 'lote-66', number: '66', name: 'Corales del Viento · Lote 66', area: 432.19, price: 112369400, status: 'DISPONIBLE', type: 'Lotes XL', dimensions: 'Según Plano', distance: '5 min del mar Caribe', tag: 'Lote XL Familiar', image: 'https://xvderakdvfvmnuczamla.supabase.co/storage/v1/object/public/media/project/8b6c778a-7393-415d-9bb2-ba01dcdf6a41/porteria-frontal.jpg' }
 ];
 
+type ProjectWithSnakeCase = (ProjectDetail | ProjectSummary) & {
+  has_financing_calculator?: boolean;
+  reservation_amount?: number;
+  down_payment_percentage?: number;
+  interest_free_months?: number;
+  interest_months?: number;
+  monthly_interest_rate?: number;
+};
+
 export default function InteractiveMasterPlan({ 
   projectSlug, 
   companyPhone, 
   properties, 
+  propertiesError = false,
   project 
 }: { 
   projectSlug?: string; 
   companyPhone?: string; 
-  properties?: any[]; 
-  project?: any; 
+  properties?: PropertyItem[]; 
+  propertiesError?: boolean;
+  project?: ProjectWithSnakeCase | null; 
 }) {
+  const router = useRouter();
+  const displayPhone = companyPhone || COMPANY_PHONE_DISPLAY;
+
   // Financial configuration parameters
   const hasFinancing = Boolean(
     project?.hasFinancingCalculator ?? 
@@ -116,8 +133,13 @@ export default function InteractiveMasterPlan({
   const interestFreeMonths = Number(project?.interestFreeMonths ?? project?.interest_free_months ?? 12);
   const interestMonths = Number(project?.interestMonths ?? project?.interest_months ?? 24);
   const monthlyInterestRate = Number(project?.monthlyInterestRate ?? project?.monthly_interest_rate ?? 1.0);
-  // Map API properties to the expected format
-  const apiLots = (properties && properties.length > 0) ? properties.map((p, index) => {
+  const unitPrice = (project?.minPrice && project.minPrice < 1000000 && project.minPrice > 0)
+    ? project.minPrice
+    : 260000;
+  const projectCoverImage = resolveProjectCardImage(project);
+
+  // Map API properties to the expected format (never mask API outage or empty DB as 66-lot live availability)
+  const apiLots: Lot[] = (!propertiesError && properties && properties.length > 0) ? properties.map((p, index) => {
     const rawNum = p.name?.replace(/\D/g, '') || String(index + 1);
     const num = rawNum.length === 1 ? `0${rawNum}` : rawNum;
     const area = p.privateArea || p.builtArea || 0;
@@ -126,22 +148,24 @@ export default function InteractiveMasterPlan({
     return {
       id: p.id || `prop-${index}`,
       number: num,
-      name: p.name ? `Corales del Viento · ${p.name}` : `Corales del Viento · Lote ${num}`,
+      name: p.name ? `${project?.name || 'Corales del Viento'} · ${p.name}` : `${project?.name || 'Corales del Viento'} · Lote ${num}`,
       area: area,
-      price: p.price || (area * 260000),
+      price: p.price || Math.round(area * unitPrice),
       status: p.status || 'DISPONIBLE',
       type: p.floorOrTower || defaultType,
       dimensions: 'Según Plano Oficial',
       distance: '5 min del mar Caribe',
       tag: p.status === 'VENDIDO' ? 'Adjudicado' : 'Oportunidad Preventa',
-      image: 'https://xvderakdvfvmnuczamla.supabase.co/storage/v1/object/public/media/project/8b6c778a-7393-415d-9bb2-ba01dcdf6a41/porteria-frontal.jpg'
+      image: projectCoverImage,
     };
   }) : [];
 
-  const lots: Lot[] = apiLots.length > 0 ? apiLots : defaultCoralesLots;
+  const lots: Lot[] = propertiesError
+    ? []
+    : (properties !== undefined ? apiLots : defaultCoralesLots);
 
   const [selectedLot, setSelectedLot] = useState<Lot | null>(
-    lots.find(l => l.status === 'DISPONIBLE') || lots[0] || null
+    () => lots.find((l) => l.status === 'DISPONIBLE') || null
   );
   const [filter, setFilter] = useState('Todos los Lotes');
 
@@ -183,7 +207,7 @@ export default function InteractiveMasterPlan({
   }
 
   const handleWhatsApp = () => {
-    if (!selectedLot) return;
+    if (!selectedLot || selectedLot.status !== 'DISPONIBLE') return;
     trackWhatsAppClick('masterplan_selected_lot', `Lote ${selectedLot.number}`);
     
     let message: string;
@@ -224,6 +248,59 @@ export default function InteractiveMasterPlan({
         </div>
 
         {/* Main Interface */}
+        {propertiesError ? (
+          <div
+            role="alert"
+            className="bg-white border border-amber-200 rounded-[2rem] shadow-[0_15px_40px_rgba(0,0,0,0.06)] p-8 sm:p-12 text-center"
+          >
+            <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center mx-auto mb-4">
+              <AlertCircle className="w-7 h-7" />
+            </div>
+            <h3 className="text-xl sm:text-2xl font-bold text-[var(--color-caribbean-dark)] mb-3">
+              Disponibilidad de lotes en tiempo real temporalmente no disponible
+            </h3>
+            <p className="text-gray-600 text-sm sm:text-base max-w-2xl mx-auto mb-6 leading-relaxed">
+              No pudimos consultar el inventario actualizado en el servidor. Para evitar mostrarte lotes ya separados o vendidos como disponibles, confirma la disponibilidad vigente directamente con un asesor.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => router.refresh()}
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[var(--color-caribbean-dark)] text-white font-semibold text-sm hover:bg-[#2b596d] transition-colors cursor-pointer"
+              >
+                <RotateCw className="w-4 h-4" />
+                Reintentar
+              </button>
+              <a
+                href={buildWhatsAppUrl(`Hola, quisiera confirmar la disponibilidad real de lotes en ${project?.name || 'Corales del Viento'}.`)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#25D366] hover:bg-[#1ebd5b] text-white font-semibold text-sm transition-colors"
+              >
+                <PiWhatsappLogoLight className="w-5 h-5" />
+                Consultar por WhatsApp ({displayPhone})
+              </a>
+            </div>
+          </div>
+        ) : lots.length === 0 ? (
+          <div className="bg-white border border-gray-200 rounded-[2rem] shadow-sm p-8 sm:p-12 text-center">
+            <h3 className="text-xl font-bold text-[var(--color-caribbean-dark)] mb-2">
+              No hay lotes registrados en el inventario en este momento
+            </h3>
+            <p className="text-gray-600 text-sm max-w-xl mx-auto mb-6">
+              Comunícate con nuestro equipo comercial para consultar la disponibilidad vigente y planos oficiales del proyecto.
+            </p>
+            <a
+              href={buildWhatsAppUrl(`Hola, quisiera consultar el inventario de lotes disponible para ${project?.name || 'este proyecto'}.`)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#25D366] hover:bg-[#1ebd5b] text-white font-semibold text-sm transition-colors"
+            >
+              <PiWhatsappLogoLight className="w-5 h-5" />
+              Consultar por WhatsApp ({displayPhone})
+            </a>
+          </div>
+        ) : (
         <div className="bg-white border border-gray-100 rounded-[2rem] shadow-[0_15px_40px_rgba(0,0,0,0.06)] p-3 md:p-5 lg:p-8 flex flex-col lg:flex-row gap-6 lg:gap-8">
           
           {/* Left Column: The "Map" Grid */}
@@ -259,12 +336,12 @@ export default function InteractiveMasterPlan({
                       ${selectedLot?.id === lot.id 
                         ? 'border-[var(--color-gold-accent)] bg-white shadow-[0_10px_30px_rgba(212,175,55,0.15)] scale-[1.02] z-10' 
                         : 'border-gray-200/60 bg-white/40 hover:bg-white'}
-                      ${lot.status === 'VENDIDO' 
+                      ${lot.status !== 'DISPONIBLE' 
                         ? 'opacity-40 cursor-not-allowed filter grayscale bg-gray-50 border-gray-100' 
                         : 'hover:border-[var(--color-caribbean-blue)]/50 cursor-pointer hover:shadow-lg'}
                     `}
                   >
-                    <p className={`text-[9px] sm:text-[10px] font-bold mb-3 uppercase tracking-widest ${lot.status === 'VENDIDO' ? 'text-gray-400' : 'text-[var(--color-caribbean-blue)]'}`}>{lot.type}</p>
+                    <p className={`text-[9px] sm:text-[10px] font-bold mb-3 uppercase tracking-widest ${lot.status !== 'DISPONIBLE' ? 'text-gray-400' : 'text-[var(--color-caribbean-blue)]'}`}>{lot.type}</p>
                     <p className="font-extrabold text-[var(--color-caribbean-dark)] text-lg sm:text-2xl font-sans tracking-tight mb-1">Lote {lot.number}</p>
                     <p className="text-gray-400 text-xs sm:text-sm mb-4 font-light tracking-wide">{lot.area} m²</p>
                     
@@ -278,10 +355,12 @@ export default function InteractiveMasterPlan({
                       </>
                     ) : (
                       <>
-                        <p className="font-bold text-gray-400 mb-3 text-sm line-through tracking-wider">VENDIDO</p>
+                        <p className="font-bold text-gray-400 mb-3 text-sm line-through tracking-wider">
+                          {lot.status === 'RESERVADO' ? 'RESERVADO' : 'VENDIDO'}
+                        </p>
                         <span className="flex items-center justify-center gap-1.5 text-[8px] sm:text-[9px] font-bold text-gray-500 tracking-[0.2em] uppercase bg-gray-100 px-3 py-1.5 rounded-full border border-gray-200">
                           <span className="w-1.5 h-1.5 rounded-full bg-gray-400"></span> 
-                          VENDIDO
+                          {lot.status === 'RESERVADO' ? 'RESERVADO' : 'VENDIDO'}
                         </span>
                       </>
                     )}
@@ -300,7 +379,7 @@ export default function InteractiveMasterPlan({
 
           {/* Right Column: Details Pane */}
           <AnimatePresence mode="wait">
-            {selectedLot && (
+            {selectedLot ? (
               <motion.div 
                 key={selectedLot.id}
                 initial={{ opacity: 0, x: 20 }}
@@ -446,9 +525,56 @@ export default function InteractiveMasterPlan({
 
                 </div>
               </motion.div>
+            ) : (
+              <motion.div
+                key="sold-out-consultation"
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -20 }}
+                transition={{ duration: 0.4 }}
+                className="w-full lg:w-[45%] flex flex-col justify-center bg-white rounded-3xl shadow-lg border border-gray-100 p-8 md:p-10 text-center"
+              >
+                <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center mx-auto mb-5">
+                  <AlertCircle className="w-7 h-7" />
+                </div>
+                <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-700 mb-2 block">
+                  Disponibilidad Agotada en Plano
+                </span>
+                <h3 className="text-2xl font-extrabold text-[var(--color-caribbean-dark)] mb-3 font-sans">
+                  Todos los lotes publicados están adjudicados o reservados
+                </h3>
+                <p className="text-gray-600 text-sm leading-relaxed mb-8">
+                  En este momento no hay lotes disponibles para separación inmediata en este plano. Comunícate con un asesor para consultar próximas liberaciones o alternativas vigentes.
+                </p>
+                <div className="space-y-3 mt-auto">
+                  <a
+                    href={buildWhatsAppUrl(
+                      `Hola! Veo que todos los lotes publicados en ${project?.name || 'Corales del Viento'} están adjudicados o reservados. ¿Me podrían asesorar sobre disponibilidad vigente o próximas liberaciones?`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full bg-[#25D366] hover:bg-[#1ebd5b] text-white font-bold py-3.5 md:py-4 rounded-xl flex items-center justify-center gap-2 md:gap-3 transition-all shadow-md tracking-wider text-xs md:text-sm uppercase"
+                  >
+                    <PiWhatsappLogoLight className="w-4 h-4 md:w-5 md:h-5" />
+                    CONSULTAR CON UN ASESOR ({displayPhone})
+                  </a>
+                  <a
+                    href={buildWhatsAppUrl(
+                      `Hola! Estoy interesado en el proyecto ${project?.name || 'Corales del Viento'}. ¿Me podrías compartir el plano en PDF y opciones vigentes?`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full bg-white border border-gray-200 hover:border-gray-300 hover:bg-gray-50 text-[var(--color-caribbean-dark)] font-bold py-3.5 md:py-4 rounded-xl flex items-center justify-center gap-2 md:gap-3 transition-all tracking-wider text-xs md:text-sm uppercase"
+                  >
+                    <PiFileTextLight className="w-4 h-4 md:w-5 md:h-5" />
+                    SOLICITAR PLANO Y OPCIONES
+                  </a>
+                </div>
+              </motion.div>
             )}
           </AnimatePresence>
         </div>
+        )}
 
         {/* Real-Time Interactive Financing Calculator Section */}
         {hasFinancing && (
@@ -466,8 +592,16 @@ export default function InteractiveMasterPlan({
                 monthlyInterestRate
               }} 
               lots={lots}
+              availabilityUnavailable={propertiesError}
               selectedLot={selectedLot} 
-              onLotSelect={(lot: any) => setSelectedLot(lot)} 
+              onLotSelect={(lot: LotInfo) => {
+                const matched = lots.find(
+                  (l) => l.id === lot.id || l.number === lot.number
+                );
+                if (matched && matched.status === 'DISPONIBLE') {
+                  setSelectedLot(matched);
+                }
+              }} 
             />
           </div>
         )}

@@ -43,8 +43,10 @@ export default function Modal({ isOpen, onClose, title, children, maxWidth = 'ma
                     {title}
                   </Dialog.Title>
                   <button
+                    type="button"
+                    aria-label="Cerrar modal"
                     onClick={onClose}
-                    className="rounded-full p-1 hover:bg-gray-100 transition-colors"
+                    className="rounded-full p-1 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
                   >
                     <X className="h-5 w-5 text-gray-500" />
                   </button>

@@ -5,10 +5,12 @@ import jakarta.validation.constraints.NotNull;
 import java.util.UUID;
 
 public record CompleteDirectUploadRequest(
+    @NotNull UUID uploadId,
+
     @NotBlank(message = "La clave del archivo es requerida")
     String fileKey,
 
-    @NotBlank(message = "La URL pública es requerida")
+    // Legacy client field; never trusted. The final URL is derived by the storage adapter.
     String url,
 
     @NotBlank(message = "El nombre original es requerido")

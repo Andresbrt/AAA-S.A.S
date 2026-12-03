@@ -19,6 +19,7 @@ public class CustomUserDetails implements UserDetails {
     private final String name;
     private final boolean active;
     private final boolean accountLocked;
+    private final long tokenVersion;
     private final Collection<? extends GrantedAuthority> authorities;
 
     public CustomUserDetails(User user) {
@@ -28,6 +29,7 @@ public class CustomUserDetails implements UserDetails {
         this.name = user.getName();
         this.active = user.isActive();
         this.accountLocked = user.isAccountLocked();
+        this.tokenVersion = user.getTokenVersion();
         this.authorities = List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()));
     }
 

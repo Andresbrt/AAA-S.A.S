@@ -1,8 +1,6 @@
 "use client";
-import Image from 'next/image';
-import Link from 'next/link';
 import { motion, Variants } from 'framer-motion';
-import { Sun, Waves, Car, Compass, Plane, ArrowUpRight, Navigation } from 'lucide-react';
+import { Sun, Waves, Compass, Plane, Navigation } from 'lucide-react';
 
 export default function LocationSection() {
   const slideUp: Variants = {

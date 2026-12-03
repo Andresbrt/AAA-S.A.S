@@ -40,7 +40,7 @@ export default function Admin3DCanvas() {
       renderer.setSize(width, height);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     } catch {
-      setWebGlSupported(false);
+      queueMicrotask(() => setWebGlSupported(false));
       return;
     }
 
@@ -151,64 +151,109 @@ export default function Admin3DCanvas() {
     };
     window.addEventListener("resize", handleResize);
 
-    // Animation Loop
-    let animationFrameId: number;
+    // Animation Loop (respects prefers-reduced-motion and pauses when tab is hidden)
+    let animationFrameId: number | null = null;
     let clock = 0;
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let prefersReducedMotion = motionQuery.matches;
 
-    const animate = () => {
-      animationFrameId = requestAnimationFrame(animate);
-      clock += 0.018;
+    const renderFrame = (advanceTime: boolean) => {
+      if (advanceTime) {
+        clock += 0.018;
 
-      // Soft camera interpolation
-      mouseX += (targetX - mouseX) * 0.03;
-      mouseY += (targetY - mouseY) * 0.03;
+        // Soft camera interpolation
+        mouseX += (targetX - mouseX) * 0.03;
+        mouseY += (targetY - mouseY) * 0.03;
 
-      camera.position.x = mouseX * 0.6;
-      camera.position.y = 30 - mouseY * 0.4;
-      camera.lookAt(0, -4, 0);
+        camera.position.x = mouseX * 0.6;
+        camera.position.y = 30 - mouseY * 0.4;
+        camera.lookAt(0, -4, 0);
 
-      // Organic gentle wave undulation
-      const posAttr = waveGeo.attributes.position as THREE.BufferAttribute;
-      const posArray = posAttr.array as Float32Array;
+        // Organic gentle wave undulation
+        const posAttr = waveGeo.attributes.position as THREE.BufferAttribute;
+        const posArray = posAttr.array as Float32Array;
 
-      let vIdx = 0;
-      for (let ix = 0; ix <= segmentsX; ix++) {
-        for (let iy = 0; iy <= segmentsY; iy++) {
-          const elevation =
-            Math.sin((ix + clock) * 0.22) * 2.8 +
-            Math.cos((iy + clock * 0.8) * 0.25) * 2.8;
+        let vIdx = 0;
+        for (let ix = 0; ix <= segmentsX; ix++) {
+          for (let iy = 0; iy <= segmentsY; iy++) {
+            const elevation =
+              Math.sin((ix + clock) * 0.22) * 2.8 +
+              Math.cos((iy + clock * 0.8) * 0.25) * 2.8;
 
-          posArray[vIdx + 2] = elevation;
-          vIdx += 3;
+            posArray[vIdx + 2] = elevation;
+            vIdx += 3;
+          }
         }
-      }
-      posAttr.needsUpdate = true;
+        posAttr.needsUpdate = true;
 
-      // Drift particles gently upwards
-      const partPosAttr = particleGeo.attributes.position as THREE.BufferAttribute;
-      const partArray = partPosAttr.array as Float32Array;
+        // Drift particles gently upwards
+        const partPosAttr = particleGeo.attributes.position as THREE.BufferAttribute;
+        const partArray = partPosAttr.array as Float32Array;
 
-      for (let p = 0; p < particleCount; p++) {
-        const vel = particleVelocities[p];
-        partArray[p * 3] += vel.x;
-        partArray[p * 3 + 1] += vel.y;
-        partArray[p * 3 + 2] += vel.z;
+        for (let p = 0; p < particleCount; p++) {
+          const vel = particleVelocities[p];
+          partArray[p * 3] += vel.x;
+          partArray[p * 3 + 1] += vel.y;
+          partArray[p * 3 + 2] += vel.z;
 
-        if (partArray[p * 3 + 1] > 55) {
-          partArray[p * 3 + 1] = -20;
-          partArray[p * 3] = (Math.random() - 0.5) * 180;
-          partArray[p * 3 + 2] = (Math.random() - 0.5) * 140;
+          if (partArray[p * 3 + 1] > 55) {
+            partArray[p * 3 + 1] = -20;
+            partArray[p * 3] = (Math.random() - 0.5) * 180;
+            partArray[p * 3 + 2] = (Math.random() - 0.5) * 140;
+          }
         }
+        partPosAttr.needsUpdate = true;
       }
-      partPosAttr.needsUpdate = true;
 
       renderer?.render(scene, camera);
     };
 
-    animate();
+    const stopLoop = () => {
+      if (animationFrameId !== null) {
+        cancelAnimationFrame(animationFrameId);
+        animationFrameId = null;
+      }
+    };
+
+    const animate = () => {
+      if (prefersReducedMotion || document.visibilityState === "hidden") {
+        animationFrameId = null;
+        return;
+      }
+      renderFrame(true);
+      animationFrameId = requestAnimationFrame(animate);
+    };
+
+    const startOrPause = () => {
+      if (prefersReducedMotion || document.visibilityState === "hidden") {
+        stopLoop();
+        renderFrame(false);
+        return;
+      }
+      if (animationFrameId === null) {
+        animationFrameId = requestAnimationFrame(animate);
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      startOrPause();
+    };
+
+    const handleMotionChange = (event: MediaQueryListEvent) => {
+      prefersReducedMotion = event.matches;
+      startOrPause();
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    motionQuery.addEventListener("change", handleMotionChange);
+
+    renderFrame(false);
+    startOrPause();
 
     return () => {
-      cancelAnimationFrame(animationFrameId);
+      stopLoop();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      motionQuery.removeEventListener("change", handleMotionChange);
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("resize", handleResize);
 

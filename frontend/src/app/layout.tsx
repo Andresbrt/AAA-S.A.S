@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
-import { Playfair_Display, Outfit } from 'next/font/google';
+import { Outfit } from 'next/font/google';
 import "./globals.css";
 import CookieBanner from "@/components/CookieBanner";
 import FloatingWhatsApp from "@/components/FloatingWhatsApp";
 import GoogleAnalytics from "@/components/GoogleAnalytics";
 import { Toaster } from "sonner";
 
-const playfair = Playfair_Display({ subsets: ['latin'], variable: '--font-playfair' });
 const outfit = Outfit({ subsets: ['latin'], variable: '--font-outfit' });
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://grupoaaa.com.co';
@@ -80,7 +79,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es" className={`${playfair.variable} ${outfit.variable}`}>
+    <html lang="es" className={outfit.variable}>
       <body className="antialiased font-outfit text-gray-900 bg-gray-50 selection:bg-[var(--color-caribbean-blue)] selection:text-white flex flex-col min-h-screen">
         <GoogleAnalytics />
         {children}

@@ -1,17 +1,41 @@
 'use client';
+import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { PiWhatsappLogoLight } from 'react-icons/pi';
 import { buildWhatsAppUrl } from '@/lib/contact';
-import { trackWhatsAppClick } from '@/lib/analytics';
+import {
+  COOKIE_BANNER_VISIBILITY_EVENT,
+  trackWhatsAppClick,
+} from '@/lib/analytics';
 
 export default function FloatingWhatsApp() {
   const pathname = usePathname();
+  const [cookieBannerVisible, setCookieBannerVisible] = useState(false);
   const WHATSAPP_URL = buildWhatsAppUrl();
 
+  useEffect(() => {
+    const handleBannerVisibility = (event: Event) => {
+      const customEvent = event as CustomEvent<boolean>;
+      setCookieBannerVisible(Boolean(customEvent.detail));
+    };
+
+    window.addEventListener(
+      COOKIE_BANNER_VISIBILITY_EVENT,
+      handleBannerVisibility
+    );
+    return () => {
+      window.removeEventListener(
+        COOKIE_BANNER_VISIBILITY_EVENT,
+        handleBannerVisibility
+      );
+    };
+  }, []);
+
   if (
-    pathname?.startsWith('/admin') || 
-    pathname?.startsWith('/portal-asesores') || 
-    pathname?.startsWith('/login')
+    pathname?.startsWith('/admin') ||
+    pathname?.startsWith('/portal-asesores') ||
+    pathname?.startsWith('/login') ||
+    cookieBannerVisible
   ) {
     return null;
   }

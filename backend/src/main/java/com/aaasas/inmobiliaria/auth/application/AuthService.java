@@ -35,6 +35,7 @@ public class AuthService {
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
     private static final int MAX_FAILED_ATTEMPTS = 5;
     private static final int LOCK_DURATION_MINUTES = 15;
+    private static final int BCRYPT_MAX_UTF8_BYTES = 72;
 
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
@@ -119,11 +120,27 @@ public class AuthService {
         userRepository.save(user);
     }
 
-    @Transactional
+    // noRollbackFor: la revocación por expiración o detección de reúso debe persistir aunque se lance UnauthorizedException
+    @Transactional(noRollbackFor = UnauthorizedException.class)
     public TokenResponse refresh(String refreshTokenValue) {
+        if (refreshTokenValue == null || refreshTokenValue.isBlank()) {
+            throw new UnauthorizedException("Refresh token inválido.");
+        }
+
         String tokenHash = hashToken(refreshTokenValue);
-        RefreshToken storedToken = refreshTokenRepository.findByTokenHashAndRevokedFalse(tokenHash)
+        RefreshToken storedToken = refreshTokenRepository.findByTokenHash(tokenHash)
             .orElseThrow(() -> new UnauthorizedException("Refresh token inválido."));
+
+        if (storedToken.isRevoked()) {
+            // Detección de reúso de refresh token rotado: revoca toda la sesión activa del usuario
+            log.warn("Refresh token reuse detected for userId={}; revoking all active tokens.", storedToken.getUserId());
+            refreshTokenRepository.revokeAllByUserId(storedToken.getUserId());
+            userRepository.findById(storedToken.getUserId()).ifPresent(user -> {
+                user.incrementTokenVersion();
+                userRepository.save(user);
+            });
+            throw new UnauthorizedException("Refresh token inválido o reutilizado.");
+        }
 
         if (storedToken.isExpired()) {
             storedToken.setRevoked(true);
@@ -136,6 +153,7 @@ public class AuthService {
         refreshTokenRepository.save(storedToken);
 
         User user = userRepository.findById(storedToken.getUserId())
+            .filter(u -> u.getDeletedAt() == null)
             .orElseThrow(() -> new UnauthorizedException("Usuario no encontrado."));
 
         if (!user.isActive()) {
@@ -150,33 +168,95 @@ public class AuthService {
 
     @Transactional
     public void logout(String refreshTokenValue) {
-        String tokenHash = hashToken(refreshTokenValue);
-        refreshTokenRepository.findByTokenHashAndRevokedFalse(tokenHash)
-            .ifPresent(token -> {
-                token.setRevoked(true);
-                refreshTokenRepository.save(token);
+        logout(null, refreshTokenValue);
+    }
+
+    /**
+     * Cierra la sesión revocando el refresh token presentado (si existe), revocando
+     * los refresh tokens activos del usuario e incrementando {@code tokenVersion}
+     * para invalidar inmediatamente los access tokens emitidos previamente.
+     */
+    @Transactional
+    public void logout(CustomUserDetails currentUser, String refreshTokenValue) {
+        UUID userId = currentUser != null ? currentUser.getId() : null;
+
+        if (refreshTokenValue != null && !refreshTokenValue.isBlank()) {
+            String tokenHash = hashToken(refreshTokenValue);
+            RefreshToken token = refreshTokenRepository.findByTokenHash(tokenHash).orElse(null);
+            if (token != null) {
+                if (userId != null && !token.getUserId().equals(userId)) {
+                    log.warn("Ignoring logout refresh token owned by a different user: authUserId={}", userId);
+                } else {
+                    if (!token.isRevoked()) {
+                        token.setRevoked(true);
+                        refreshTokenRepository.save(token);
+                    }
+                    if (userId == null) {
+                        userId = token.getUserId();
+                    }
+                }
+            }
+        }
+
+        if (userId != null) {
+            refreshTokenRepository.revokeAllByUserId(userId);
+            userRepository.findById(userId).ifPresent(user -> {
+                user.incrementTokenVersion();
+                userRepository.save(user);
             });
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public TokenResponse.AuthUserDto getCurrentUser(CustomUserDetails currentUser) {
+        if (currentUser == null) {
+            throw new UnauthorizedException("Autenticación requerida.");
+        }
+        User user = userRepository.findById(currentUser.getId())
+            .filter(u -> u.getDeletedAt() == null && u.isActive())
+            .orElseThrow(() -> new UnauthorizedException("Usuario no encontrado o inactivo."));
+        return toAuthUserDto(user);
     }
 
     @Transactional
     public void changePassword(CustomUserDetails currentUser, ChangePasswordRequest request) {
+        if (currentUser == null) {
+            throw new UnauthorizedException("Autenticación requerida.");
+        }
+
+        if (request == null || request.newPassword() == null
+                || request.newPassword().getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_UTF8_BYTES) {
+            throw new BusinessRuleException(
+                "La contraseña no puede superar los 72 bytes en UTF-8.",
+                "PASSWORD_TOO_LONG"
+            );
+        }
+
         User user = userRepository.findById(currentUser.getId())
+            .filter(u -> u.getDeletedAt() == null)
             .orElseThrow(() -> new UnauthorizedException("Usuario no encontrado."));
 
         if (!passwordEncoder.matches(request.currentPassword(), user.getPassword())) {
-            throw new BusinessRuleException("La contraseña actual es incorrecta.");
+            throw new BusinessRuleException("La contraseña actual es incorrecta.", "INVALID_CURRENT_PASSWORD");
+        }
+
+        if (passwordEncoder.matches(request.newPassword(), user.getPassword())) {
+            throw new BusinessRuleException("La nueva contraseña no puede ser igual a la contraseña actual.", "SAME_PASSWORD");
         }
 
         user.setPassword(passwordEncoder.encode(request.newPassword()));
+        user.incrementTokenVersion();
         userRepository.save(user);
 
-        // Revoke all refresh tokens on password change
+        // Revoke all refresh tokens on password change (access tokens invalidated via tokenVersion)
         refreshTokenRepository.revokeAllByUserId(user.getId());
         log.info("Password changed and all tokens revoked for user: {}", user.getEmail());
     }
 
     private TokenResponse generateTokens(User user) {
-        String accessToken = jwtProvider.generateAccessToken(user.getId(), user.getEmail(), user.getRole().name());
+        String accessToken = jwtProvider.generateAccessToken(
+            user.getId(), user.getEmail(), user.getRole().name(), user.getTokenVersion()
+        );
         String refreshTokenValue = jwtProvider.generateRefreshToken();
 
         RefreshToken refreshToken = RefreshToken.builder()
@@ -186,7 +266,22 @@ public class AuthService {
             .build();
         refreshTokenRepository.save(refreshToken);
 
-        return new TokenResponse(accessToken, refreshTokenValue, jwtProperties.accessTokenExpirationMs() / 1000);
+        return new TokenResponse(
+            accessToken,
+            refreshTokenValue,
+            jwtProperties.accessTokenExpirationMs() / 1000,
+            toAuthUserDto(user)
+        );
+    }
+
+    private static TokenResponse.AuthUserDto toAuthUserDto(User user) {
+        return new TokenResponse.AuthUserDto(
+            user.getId(),
+            user.getEmail(),
+            user.getName(),
+            user.getRole().name(),
+            user.isMfaEnabled()
+        );
     }
 
     private String hashToken(String token) {

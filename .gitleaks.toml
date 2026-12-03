@@ -1,0 +1,23 @@
+title = "Grupo AAA Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+# Solo se excluyen valores ficticios explícitos de prueba/ejemplo verificados.
+# Nunca añadir archivos .env reales ni credenciales de producción aquí.
+[allowlist]
+description = "Allow verified non-secret test fixtures and examples"
+paths = [
+  '''^frontend/\.env\.example$''',
+  '''^backend/\.env\.example$''',
+  '''^backend/src/main/resources/application-test\.yml$''',
+  '''^backend/src/test/java/.*\.java$''',
+  '''^\.github/workflows/backend-ci\.yml$'''
+]
+regexes = [
+  '''1x00000000000000000000AA''',
+  '''AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=''',
+  '''test-secret-key-for-unit-tests-must-be-at-least-256-bits-long-for-hmac-sha''',
+  '''ci-test-secret-key-must-be-at-least-256-bits-long-for-hmac-sha256''',
+  '''TestPassword123!'''
+]

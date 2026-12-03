@@ -31,13 +31,23 @@ export default function PublicNavbar({
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Prevent background scroll when mobile menu is open
+  // Prevent background scroll & close on Escape when mobile menu is open
   useEffect(() => {
     if (mobileMenuOpen) {
       document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = 'unset';
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          setMobileMenuOpen(false);
+        }
+      };
+      window.addEventListener('keydown', handleKeyDown);
+      return () => {
+        document.body.style.overflow = 'unset';
+        window.removeEventListener('keydown', handleKeyDown);
+      };
     }
+    document.body.style.overflow = 'unset';
+    return undefined;
   }, [mobileMenuOpen]);
 
   const isLightText = !scrolled && variant === 'transparent-dark';
@@ -149,6 +159,9 @@ export default function PublicNavbar({
             onClick={() => setMobileMenuOpen(false)}
           >
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Menú de navegación móvil"
               initial={{ x: '100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}

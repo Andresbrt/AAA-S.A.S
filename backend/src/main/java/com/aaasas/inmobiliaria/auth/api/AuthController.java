@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/auth")
 @RequiredArgsConstructor
-@Tag(name = "Autenticación", description = "Login, refresh, logout y cambio de contraseña")
+@Tag(name = "Autenticación", description = "Login, refresh, logout, perfil actual y cambio de contraseña")
 public class AuthController {
 
     private final AuthService authService;
@@ -37,14 +37,23 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    @Operation(summary = "Cerrar sesión", description = "Revoca el refresh token")
-    public ResponseEntity<Void> logout(@Valid @RequestBody RefreshTokenRequest request) {
-        authService.logout(request.refreshToken());
+    @Operation(summary = "Cerrar sesión", description = "Revoca tokens de refresco e invalida access tokens activos del usuario")
+    public ResponseEntity<Void> logout(
+            @AuthenticationPrincipal CustomUserDetails currentUser,
+            @RequestBody(required = false) LogoutRequest request) {
+        String refreshToken = request != null ? request.refreshToken() : null;
+        authService.logout(currentUser, refreshToken);
         return ResponseEntity.noContent().build();
     }
 
+    @GetMapping("/me")
+    @Operation(summary = "Usuario actual", description = "Requiere autenticación. Retorna el perfil del usuario autenticado.")
+    public ResponseEntity<TokenResponse.AuthUserDto> me(@AuthenticationPrincipal CustomUserDetails currentUser) {
+        return ResponseEntity.ok(authService.getCurrentUser(currentUser));
+    }
+
     @PostMapping("/change-password")
-    @Operation(summary = "Cambiar contraseña", description = "Requiere autenticación. Revoca todos los refresh tokens.")
+    @Operation(summary = "Cambiar contraseña", description = "Requiere autenticación. Revoca todos los tokens activos.")
     public ResponseEntity<Void> changePassword(
             @AuthenticationPrincipal CustomUserDetails currentUser,
             @Valid @RequestBody ChangePasswordRequest request) {

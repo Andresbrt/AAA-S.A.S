@@ -17,7 +17,19 @@ import {
   AlertCircle
 } from "lucide-react";
 
-import { login, verifyMfa } from "@/lib/api";
+import { getAuthSession, login, verifyMfa } from "@/lib/api";
+
+function getSafeNextPath(rawNext: string | null): string {
+  if (
+    rawNext &&
+    rawNext.startsWith("/admin") &&
+    !rawNext.startsWith("//") &&
+    !rawNext.includes("\\")
+  ) {
+    return rawNext;
+  }
+  return "/admin";
+}
 
 // Dynamically import subtle 3D background with SSR disabled
 const Admin3DCanvas = dynamic(
@@ -37,9 +49,53 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [mfaCode, setMfaCode] = useState<string[]>(["", "", "", "", "", ""]);
-  const [tempToken, setTempToken] = useState("");
+  const [nextPath, setNextPath] = useState("/admin");
 
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+
+  useEffect(() => {
+    let rememberedEmail = "";
+    try {
+      localStorage.removeItem("admin_token");
+      rememberedEmail = localStorage.getItem("admin_remembered_email") || "";
+    } catch {
+      // Ignore storage errors
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const resolvedNext = getSafeNextPath(params.get("next"));
+    const reason = params.get("reason");
+
+    let cancelled = false;
+    getAuthSession()
+      .then((session) => {
+        if (cancelled) return;
+        setNextPath(resolvedNext);
+        if (reason === "expired") {
+          setErrorMsg("Tu sesión expiró. Por favor inicia sesión nuevamente.");
+        }
+        if (rememberedEmail) {
+          setEmail((prev) => prev || rememberedEmail);
+        }
+        if (session.authenticated && reason !== "expired") {
+          window.location.href = resolvedNext;
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setNextPath(resolvedNext);
+        if (reason === "expired") {
+          setErrorMsg("Tu sesión expiró. Por favor inicia sesión nuevamente.");
+        }
+        if (rememberedEmail) {
+          setEmail((prev) => prev || rememberedEmail);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (step === 2) {
@@ -48,6 +104,29 @@ export default function LoginPage() {
       }, 150);
     }
   }, [step]);
+
+  useEffect(() => {
+    if (!showSupportModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowSupportModal(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showSupportModal]);
+
+  const persistRememberedEmail = () => {
+    try {
+      if (rememberMe && email) {
+        localStorage.setItem("admin_remembered_email", email);
+      } else {
+        localStorage.removeItem("admin_remembered_email");
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const handleCredentialsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,28 +141,17 @@ export default function LoginPage() {
     try {
       const data = await login(email, password);
       if (data.mfaRequired) {
-        setTempToken(data.mfaToken);
         setStep(2);
       } else {
-        const token = data.accessToken || data.token;
-        if (token) {
-          localStorage.setItem("admin_token", token);
-          if (rememberMe) {
-            localStorage.setItem("admin_remembered_email", email);
-          } else {
-            localStorage.removeItem("admin_remembered_email");
-          }
-          const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
-          document.cookie = `auth_token=${token}; path=/; max-age=86400; SameSite=Lax${isHttps ? '; Secure' : ''}`;
-          window.location.href = "/admin";
-        } else {
-          throw new Error("No se recibió token de autenticación válido.");
-        }
+        persistRememberedEmail();
+        window.location.href = nextPath;
       }
-    } catch (err: any) {
-      setErrorMsg(
-        err.message || "Credenciales incorrectas. Verifica tu correo corporativo y contraseña."
-      );
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Credenciales incorrectas. Verifica tu correo corporativo y contraseña.";
+      setErrorMsg(msg);
     } finally {
       setIsLoading(false);
     }
@@ -101,18 +169,13 @@ export default function LoginPage() {
     setErrorMsg("");
 
     try {
-      const data = await verifyMfa(tempToken, code);
-      const token = data.accessToken || data.token;
-      if (token) {
-        localStorage.setItem("admin_token", token);
-        const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
-        document.cookie = `auth_token=${token}; path=/; max-age=86400; SameSite=Lax${isHttps ? '; Secure' : ''}`;
-        window.location.href = "/admin";
-      } else {
-        throw new Error("Error validando el código de seguridad.");
-      }
-    } catch (err: any) {
-      setErrorMsg(err.message || "Código MFA inválido o expirado.");
+      await verifyMfa(code);
+      persistRememberedEmail();
+      window.location.href = nextPath;
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Código MFA inválido o expirado.";
+      setErrorMsg(msg);
     } finally {
       setIsLoading(false);
     }
@@ -201,7 +264,11 @@ export default function LoginPage() {
 
             {/* Error Message Alert */}
             {errorMsg && (
-              <div className="mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-3 animate-in fade-in duration-200">
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-3 animate-in fade-in duration-200"
+              >
                 <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
                 <span className="leading-relaxed">{errorMsg}</span>
               </div>
@@ -211,7 +278,7 @@ export default function LoginPage() {
               /* STEP 1: CREDENTIALS */
               <form onSubmit={handleCredentialsSubmit} className="space-y-5">
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-2">
+                  <label htmlFor="login-email" className="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-2">
                     Correo Electrónico Corporativo
                   </label>
                   <div className="relative group">
@@ -219,6 +286,7 @@ export default function LoginPage() {
                       <Mail className="h-4 w-4" />
                     </div>
                     <input
+                      id="login-email"
                       type="email"
                       required
                       autoComplete="email"
@@ -232,7 +300,7 @@ export default function LoginPage() {
 
                 <div>
                   <div className="flex justify-between items-center mb-2">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-gray-700">
+                    <label htmlFor="login-password" className="block text-xs font-semibold uppercase tracking-wider text-gray-700">
                       Contraseña de Acceso
                     </label>
                     <button
@@ -248,6 +316,7 @@ export default function LoginPage() {
                       <Lock className="h-4 w-4" />
                     </div>
                     <input
+                      id="login-password"
                       type={showPassword ? "text" : "password"}
                       required
                       autoComplete="current-password"
@@ -338,6 +407,7 @@ export default function LoginPage() {
                       inputMode="numeric"
                       pattern="[0-9]*"
                       maxLength={1}
+                      aria-label={`Dígito ${index + 1} del código de verificación`}
                       value={digit}
                       onChange={(e) => handleMfaChange(index, e.target.value)}
                       onKeyDown={(e) => handleMfaKeyDown(index, e)}
@@ -417,12 +487,23 @@ export default function LoginPage() {
 
       {/* Minimalist Light Support Modal */}
       {showSupportModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="w-full max-w-sm rounded-3xl bg-white border border-gray-100 p-6 shadow-2xl relative">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 backdrop-blur-sm animate-in fade-in duration-200"
+          onClick={() => setShowSupportModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="support-modal-title"
+            className="w-full max-w-sm rounded-3xl bg-white border border-gray-100 p-6 shadow-2xl relative"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="w-10 h-10 rounded-2xl bg-[var(--color-caribbean-dark)]/10 text-[var(--color-caribbean-dark)] flex items-center justify-center mb-4">
               <HelpCircle className="w-5 h-5" />
             </div>
-            <h3 className="text-lg font-sans font-bold text-gray-900">Soporte y Restablecimiento</h3>
+            <h3 id="support-modal-title" className="text-lg font-sans font-bold text-gray-900">
+              Soporte y Restablecimiento
+            </h3>
             <p className="text-xs text-gray-600 mt-2 leading-relaxed">
               Por políticas de seguridad corporativa, el restablecimiento de contraseñas y llaves de acceso MFA es gestionado por la Dirección de Tecnología.
             </p>
@@ -431,6 +512,7 @@ export default function LoginPage() {
               <p><strong className="text-gray-900">Atención:</strong> Lunes a Sábado 8:00am - 6:00pm</p>
             </div>
             <button
+              type="button"
               onClick={() => setShowSupportModal(false)}
               className="mt-5 w-full py-3 rounded-xl bg-[var(--color-caribbean-dark)] hover:bg-[#2b596d] text-white text-xs font-semibold transition-colors"
             >

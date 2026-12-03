@@ -1,44 +1,100 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Map, Users, TrendingUp, ImageIcon, MapPin, Loader2, Download } from "lucide-react";
-import { getDashboardStats, getAdminLeads } from "@/lib/api";
+import { Map, Users, TrendingUp, ImageIcon, MapPin, Loader2, Download, AlertCircle, RotateCw } from "lucide-react";
+import { getDashboardStats, getAdminLeads, type DashboardStats, type AdminLead } from "@/lib/api";
 
 export default function AdminDashboard() {
-  const [stats, setStats] = useState<any>(null);
-  const [leads, setLeads] = useState<any[]>([]);
+  const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [leads, setLeads] = useState<AdminLead[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [leadsError, setLeadsError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const token = localStorage.getItem("admin_token");
-    if (!token) {
-      window.location.href = "/portal-asesores";
-      return;
+  const loadDashboard = useCallback(async () => {
+    const [statsRes, leadsRes] = await Promise.allSettled([
+      getDashboardStats(),
+      getAdminLeads(),
+    ]);
+
+    if (statsRes.status === "fulfilled" && statsRes.value) {
+      setStats(statsRes.value);
+      setError(null);
+    } else {
+      const reason =
+        statsRes.status === "rejected" && statsRes.reason instanceof Error
+          ? statsRes.reason.message
+          : "No se pudieron cargar las estadísticas del panel.";
+      setError(reason);
     }
 
-    Promise.all([
-      getDashboardStats(token),
-      getAdminLeads(token)
-    ]).then(([statsData, leadsData]) => {
-      if (statsData) setStats(statsData);
-      else setError(true);
-      
-      if (leadsData && leadsData.content) setLeads(leadsData.content);
-      
-      setLoading(false);
-    }).catch(() => {
-      setError(true);
-      setLoading(false);
-    });
+    if (leadsRes.status === "fulfilled" && Array.isArray(leadsRes.value?.content)) {
+      setLeads(leadsRes.value.content);
+      setLeadsError(null);
+    } else {
+      const reason =
+        leadsRes.status === "rejected" && leadsRes.reason instanceof Error
+          ? leadsRes.reason.message
+          : "No se pudieron cargar los últimos leads.";
+      setLeadsError(reason);
+    }
+
+    setLoading(false);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.allSettled([getDashboardStats(), getAdminLeads()]).then(
+      ([statsRes, leadsRes]) => {
+        if (!active) return;
+        if (statsRes.status === "fulfilled" && statsRes.value) {
+          setStats(statsRes.value);
+          setError(null);
+        } else {
+          const reason =
+            statsRes.status === "rejected" && statsRes.reason instanceof Error
+              ? statsRes.reason.message
+              : "No se pudieron cargar las estadísticas del panel.";
+          setError(reason);
+        }
+
+        if (leadsRes.status === "fulfilled" && Array.isArray(leadsRes.value?.content)) {
+          setLeads(leadsRes.value.content);
+          setLeadsError(null);
+        } else {
+          const reason =
+            leadsRes.status === "rejected" && leadsRes.reason instanceof Error
+              ? leadsRes.reason.message
+              : "No se pudieron cargar los últimos leads.";
+          setLeadsError(reason);
+        }
+
+        setLoading(false);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleRetry = () => {
+    setLoading(true);
+    setError(null);
+    setLeadsError(null);
+    void loadDashboard();
+  };
 
   const handleDownloadReport = () => {
     if (!stats) return;
+    const sanitizeCsvCell = (val: unknown): string => {
+      const raw = String(val ?? '');
+      const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+      return `"${neutralized.replace(/"/g, '""')}"`;
+    };
     const now = new Date().toLocaleString("es-CO");
-    const csvContent = 
-`REPORTE GENERAL - GRUPO AAA INMOBILIARIA
-Fecha de generación: "${now}"
+    const csvContent =
+      `REPORTE GENERAL - GRUPO AAA INMOBILIARIA
+Fecha de generación: ${sanitizeCsvCell(now)}
 
 Métrica,Valor
 Proyectos Activos,${stats.activeProjects ?? 0}
@@ -49,7 +105,13 @@ Nuevos Leads (Interesados),${stats.newLeads ?? 0}
 
 ÚLTIMOS LEADS REGISTRADOS:
 Nombre,Correo,Teléfono,Estado,Fecha
-` + leads.map(l => `"${l.fullName || ''}","${l.email || ''}","${l.phone || ''}","${l.status || ''}","${l.createdAt || ''}"`).join("\n");
+` +
+      leads
+        .map(
+          (l) =>
+            `${sanitizeCsvCell(l.fullName)},${sanitizeCsvCell(l.email)},${sanitizeCsvCell(l.phone)},${sanitizeCsvCell(l.status)},${sanitizeCsvCell(l.createdAt)}`
+        )
+        .join("\n");
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -59,6 +121,7 @@ Nombre,Correo,Teléfono,Estado,Fecha
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   if (loading) {
@@ -71,9 +134,27 @@ Nombre,Correo,Teléfono,Estado,Fecha
 
   if (error) {
     return (
-      <div className="p-6 text-red-600 bg-red-50 rounded-2xl border border-red-100">
-        Error al cargar los datos en tiempo real. ¿Tu sesión expiró?{" "}
-        <a href="/portal-asesores" className="underline font-bold">Inicia sesión de nuevo</a>.
+      <div role="alert" className="p-6 text-red-700 bg-red-50 rounded-2xl border border-red-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold text-sm">{error}</p>
+            <p className="text-xs text-red-600 mt-1">
+              Si tu sesión expiró, puedes{" "}
+              <Link href="/portal-asesores" className="underline font-bold">
+                iniciar sesión de nuevo
+              </Link>.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={handleRetry}
+          className="inline-flex items-center gap-2 px-4 py-2 bg-red-600 text-white rounded-xl text-sm font-medium hover:bg-red-700 transition-colors cursor-pointer shrink-0"
+        >
+          <RotateCw className="w-4 h-4" />
+          Reintentar
+        </button>
       </div>
     );
   }
@@ -94,7 +175,8 @@ Nombre,Correo,Teléfono,Estado,Fecha
             Resumen de la actividad de AAA Inmobiliaria (En vivo desde la base de datos)
           </p>
         </div>
-        <button 
+        <button
+          type="button"
           onClick={handleDownloadReport}
           className="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors shadow-sm shadow-blue-200"
         >
@@ -136,37 +218,52 @@ Nombre,Correo,Teléfono,Estado,Fecha
           </div>
           
           <div className="space-y-4">
-            {leads.length === 0 && <p className="text-sm text-gray-500 italic">No hay leads registrados aún.</p>}
-            {leads.slice(0, 5).map((lead: any) => {
-              const isNew = lead.status === 'NUEVO' || lead.status === 'NEW';
-              return (
-                <div key={lead.id} className="flex items-center justify-between p-4 hover:bg-slate-50 rounded-xl transition-colors border border-transparent hover:border-slate-100">
-                  <div className="flex items-center space-x-4">
-                    <div className="h-10 w-10 rounded-full bg-blue-100 flex items-center justify-center font-bold text-blue-600">
-                      {lead.fullName?.charAt(0).toUpperCase()}
+            {leadsError ? (
+              <div role="alert" className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-700 flex items-center justify-between gap-3">
+                <span className="text-sm font-medium">{leadsError}</span>
+                <button
+                  type="button"
+                  onClick={handleRetry}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-600 text-white rounded-lg text-xs font-medium hover:bg-red-700 transition-colors cursor-pointer shrink-0"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                  Reintentar
+                </button>
+              </div>
+            ) : leads.length === 0 ? (
+              <p className="text-sm text-gray-500 italic">No hay leads registrados aún.</p>
+            ) : (
+              leads.slice(0, 5).map((lead) => {
+                const isNew = lead.status === 'NUEVO' || lead.status === 'NEW';
+                return (
+                  <div key={lead.id} className="flex items-center justify-between p-4 hover:bg-slate-50 rounded-xl transition-colors border border-transparent hover:border-slate-100">
+                    <div className="flex items-center space-x-4">
+                      <div className="h-10 w-10 rounded-full bg-blue-100 flex items-center justify-center font-bold text-blue-600">
+                        {lead.fullName?.charAt(0).toUpperCase()}
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">{lead.fullName}</p>
+                        <p className="text-xs text-slate-500">{lead.email} - {lead.phone}</p>
+                        {lead.projectName && (
+                          <p className="text-[10px] bg-slate-200 text-slate-700 px-2 py-0.5 rounded-full inline-block mt-1">
+                            {lead.projectName}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-sm font-bold text-slate-900">{lead.fullName}</p>
-                      <p className="text-xs text-slate-500">{lead.email} - {lead.phone}</p>
-                      {lead.projectName && (
-                        <p className="text-[10px] bg-slate-200 text-slate-700 px-2 py-0.5 rounded-full inline-block mt-1">
-                          {lead.projectName}
-                        </p>
-                      )}
+                    <div className="flex items-center space-x-3">
+                      <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                        isNew 
+                          ? 'bg-amber-100 text-amber-700 border border-amber-200' 
+                          : 'bg-emerald-100 text-emerald-700 border border-emerald-200'
+                      }`}>
+                        {isNew ? 'Nuevo' : lead.status}
+                      </span>
                     </div>
                   </div>
-                  <div className="flex items-center space-x-3">
-                    <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
-                      isNew 
-                        ? 'bg-amber-100 text-amber-700 border border-amber-200' 
-                        : 'bg-emerald-100 text-emerald-700 border border-emerald-200'
-                    }`}>
-                      {isNew ? 'Nuevo' : lead.status}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </div>
 

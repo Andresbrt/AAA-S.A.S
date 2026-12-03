@@ -12,8 +12,12 @@ import os
 import uuid
 
 BASE_URL = os.getenv("BASE_URL", "http://localhost:8080/api/v1")
-ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "andresbermu211@gmail.com")
-ADMIN_PASS = os.getenv("ADMIN_PASS", "Andres22*")
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip()
+ADMIN_PASS = os.getenv("ADMIN_PASS", "").strip()
+
+if not ADMIN_EMAIL or not ADMIN_PASS:
+    print("ERROR: Las variables de entorno ADMIN_EMAIL y ADMIN_PASS son obligatorias.", file=sys.stderr)
+    sys.exit(1)
 
 passed = 0
 failed = 0

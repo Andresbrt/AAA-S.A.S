@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "IS_BUILD_TIME=true next build",
+    "build": "IS_BUILD_TIME=true next build --webpack",
+    "build:offline": "USE_MOCK_FONTS=true IS_BUILD_TIME=true next build --webpack",
     "start": "next start",
     "lint": "eslint"
   },

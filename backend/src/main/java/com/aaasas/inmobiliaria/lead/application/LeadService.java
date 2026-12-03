@@ -37,6 +37,11 @@ public class LeadService {
 
     @Transactional
     public LeadResponse createPublicLead(CreateLeadRequest request) {
+        return createPublicLead(request, null);
+    }
+
+    @Transactional
+    public LeadResponse createPublicLead(CreateLeadRequest request, String clientIp) {
         // Anti-spam: honeypot check — bots fill invisible fields
         if (request.honeypot() != null && !request.honeypot().isBlank()) {
             log.warn("Honeypot triggered for lead from: {}", request.email());
@@ -44,9 +49,12 @@ public class LeadService {
         }
 
         // Anti-spam: Cloudflare Turnstile Captcha verification
-        if (!turnstileService.verify(request.turnstileToken(), null)) {
+        if (!turnstileService.verify(request.turnstileToken(), clientIp)) {
             log.warn("Turnstile captcha verification failed for lead from: {}", request.email());
-            throw new BusinessRuleException("La verificación de seguridad (Captcha) ha fallado o ha expirado.", "INVALID_CAPTCHA");
+            throw new BusinessRuleException(
+                "La verificación de seguridad (Captcha) ha fallado o ha expirado. Por favor intenta nuevamente.",
+                "INVALID_CAPTCHA"
+            );
         }
 
         // Validate project existence if provided

@@ -4,40 +4,80 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
+import {
+  CONSENT_CHANGE_EVENT,
+  COOKIE_BANNER_VISIBILITY_EVENT,
+  COOKIE_CONSENT_KEY,
+  getCookieConsent,
+  isAnalyticsExcludedPath,
+  setCookieConsent,
+} from '@/lib/analytics';
 
 export default function CookieBanner() {
   const pathname = usePathname();
   const [isVisible, setIsVisible] = useState(false);
 
+  const isExcluded = isAnalyticsExcludedPath(pathname);
+
   useEffect(() => {
-    // Never show inside admin or login portals
-    if (
-      pathname?.startsWith('/admin') || 
-      pathname?.startsWith('/portal-asesores') || 
-      pathname?.startsWith('/login')
-    ) {
-      setIsVisible(false);
+    if (isExcluded) {
       return;
     }
 
-    const hasConsented = localStorage.getItem('cookie_consent');
-    if (!hasConsented) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (getCookieConsent() === null) {
       // Small delay so it doesn't pop up instantly on page load
-      const timer = setTimeout(() => setIsVisible(true), 1500);
-      return () => clearTimeout(timer);
+      timer = setTimeout(() => setIsVisible(true), 1500);
     }
-  }, [pathname]);
 
-  if (
-    pathname?.startsWith('/admin') || 
-    pathname?.startsWith('/portal-asesores') || 
-    pathname?.startsWith('/login')
-  ) {
+    const handleConsentChange = () => {
+      if (getCookieConsent() !== null) {
+        setIsVisible(false);
+      }
+    };
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === COOKIE_CONSENT_KEY) {
+        handleConsentChange();
+      }
+    };
+
+    window.addEventListener(CONSENT_CHANGE_EVENT, handleConsentChange);
+    window.addEventListener('storage', handleStorage);
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener(CONSENT_CHANGE_EVENT, handleConsentChange);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [isExcluded, pathname]);
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent<boolean>(COOKIE_BANNER_VISIBILITY_EVENT, {
+        detail: isVisible && !isExcluded,
+      })
+    );
+    return () => {
+      window.dispatchEvent(
+        new CustomEvent<boolean>(COOKIE_BANNER_VISIBILITY_EVENT, {
+          detail: false,
+        })
+      );
+    };
+  }, [isVisible, isExcluded]);
+
+  if (isExcluded) {
     return null;
   }
 
   const acceptCookies = () => {
-    localStorage.setItem('cookie_consent', 'true');
+    setCookieConsent('accepted');
+    setIsVisible(false);
+  };
+
+  const rejectCookies = () => {
+    setCookieConsent('rejected');
     setIsVisible(false);
   };
 
@@ -57,13 +97,15 @@ export default function CookieBanner() {
             
             <div className="flex-1">
               <h3 className="text-lg font-bold text-[var(--color-caribbean-dark)] mb-2 flex items-center gap-2">
-                <span>🍪</span> Política de Privacidad y Cookies
+                <span>🍪</span> Preferencias de Privacidad y Cookies
               </h3>
               <p className="text-sm text-gray-600 leading-relaxed">
-                Utilizamos cookies para mejorar tu experiencia, analizar el tráfico del sitio y personalizar el contenido. 
-                Al hacer clic en "Aceptar", consientes el uso de nuestras cookies y aceptas nuestra{' '}
-                <Link href="/legal/politica-de-privacidad" className="text-[var(--color-caribbean-blue)] underline hover:text-[var(--color-caribbean-dark)] font-medium transition-colors">
-                  Política de Tratamiento de Datos Personales (Ley 1581)
+                Utilizamos cookies esenciales para el funcionamiento del sitio y, solo con tu autorización, cookies opcionales de analítica para medir el tráfico. Puedes aceptarlas o rechazarlas en cualquier momento. Consulta nuestra{' '}
+                <Link
+                  href="/legal/politica-de-privacidad"
+                  className="text-[var(--color-caribbean-blue)] underline hover:text-[var(--color-caribbean-dark)] font-medium transition-colors"
+                >
+                  Política de Tratamiento de Datos Personales
                 </Link>.
               </p>
             </div>
@@ -72,15 +114,23 @@ export default function CookieBanner() {
               <Link 
                 href="/legal/politica-de-privacidad" 
                 onClick={() => setIsVisible(false)}
-                className="px-6 py-3 rounded-xl border border-gray-300 text-gray-700 font-medium hover:bg-gray-50 text-sm transition-colors text-center"
+                className="px-5 py-3 rounded-xl border border-gray-200 text-gray-600 font-medium hover:bg-gray-50 text-sm transition-colors text-center"
               >
                 Más información
               </Link>
-              <button 
-                onClick={acceptCookies}
-                className="px-8 py-3 rounded-xl bg-[var(--color-caribbean-blue)] text-white font-bold hover:bg-[var(--color-caribbean-dark)] text-sm transition-all hover:-translate-y-0.5 shadow-lg shadow-[var(--color-caribbean-blue)]/30"
+              <button
+                type="button"
+                onClick={rejectCookies}
+                className="px-6 py-3 rounded-xl border border-gray-300 text-gray-700 font-semibold hover:bg-gray-100 text-sm transition-colors text-center cursor-pointer"
               >
-                Aceptar y Continuar
+                Rechazar
+              </button>
+              <button 
+                type="button"
+                onClick={acceptCookies}
+                className="px-8 py-3 rounded-xl bg-[var(--color-caribbean-blue)] text-white font-bold hover:bg-[var(--color-caribbean-dark)] text-sm transition-all hover:-translate-y-0.5 shadow-lg shadow-[var(--color-caribbean-blue)]/30 cursor-pointer"
+              >
+                Aceptar
               </button>
             </div>
           </div>

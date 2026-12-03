@@ -2,45 +2,95 @@
 
 import Script from 'next/script';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useEffect, Suspense } from 'react';
-import { GA_MEASUREMENT_ID, pageview } from '@/lib/analytics';
+import { useEffect, useRef, useState, Suspense } from 'react';
+import {
+  CONSENT_CHANGE_EVENT,
+  COOKIE_CONSENT_KEY,
+  GA_MEASUREMENT_ID,
+  hasAnalyticsConsent,
+  isAnalyticsExcludedPath,
+  pageview,
+} from '@/lib/analytics';
 
 function GoogleAnalyticsTracking() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const [consented, setConsented] = useState(false);
+  const initializedRef = useRef(false);
+  const lastTrackedUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!pathname) return;
-    const url = searchParams?.toString() ? `${pathname}?${searchParams.toString()}` : pathname;
-    pageview(url);
-  }, [pathname, searchParams]);
+    const syncConsent = () => {
+      setConsented(hasAnalyticsConsent());
+    };
 
-  if (!GA_MEASUREMENT_ID) {
+    syncConsent();
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === COOKIE_CONSENT_KEY) {
+        syncConsent();
+      }
+    };
+
+    window.addEventListener(CONSENT_CHANGE_EVENT, syncConsent);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(CONSENT_CHANGE_EVENT, syncConsent);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
+
+  const isExcluded = isAnalyticsExcludedPath(pathname);
+  const isEnabled = Boolean(GA_MEASUREMENT_ID) && consented && !isExcluded;
+
+  useEffect(() => {
+    if (!GA_MEASUREMENT_ID) return;
+
+    window[`ga-disable-${GA_MEASUREMENT_ID}`] = !isEnabled;
+
+    if (isEnabled && !initializedRef.current) {
+      window.dataLayer = window.dataLayer || [];
+      if (!window.gtag) {
+        window.gtag = function gtag() {
+          // eslint-disable-next-line prefer-rest-params
+          window.dataLayer!.push(arguments);
+        } as Window['gtag'];
+      }
+      window.gtag?.('js', new Date());
+      window.gtag?.('config', GA_MEASUREMENT_ID, {
+        send_page_view: false,
+      });
+      initializedRef.current = true;
+    }
+  }, [isEnabled]);
+
+  useEffect(() => {
+    if (!isEnabled || !pathname) {
+      lastTrackedUrlRef.current = null;
+      return;
+    }
+
+    const query = searchParams?.toString();
+    const url = query ? `${pathname}?${query}` : pathname;
+
+    if (lastTrackedUrlRef.current === url) {
+      return;
+    }
+
+    lastTrackedUrlRef.current = url;
+    pageview(url);
+  }, [isEnabled, pathname, searchParams]);
+
+  if (!isEnabled || !GA_MEASUREMENT_ID) {
     return null;
   }
 
   return (
-    <>
-      <Script
-        strategy="afterInteractive"
-        src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
-      />
-      <Script
-        id="google-analytics-init"
-        strategy="afterInteractive"
-        dangerouslySetInnerHTML={{
-          __html: `
-            window.dataLayer = window.dataLayer || [];
-            function gtag(){dataLayer.push(arguments);}
-            gtag('js', new Date());
-            gtag('config', '${GA_MEASUREMENT_ID}', {
-              page_path: window.location.pathname,
-              send_page_view: true
-            });
-          `,
-        }}
-      />
-    </>
+    <Script
+      id="google-analytics-gtag"
+      strategy="afterInteractive"
+      src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
+    />
   );
 }
 

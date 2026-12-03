@@ -1,17 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { 
-  Building2, 
-  Home, 
-  Users, 
-  Image as ImageIcon, 
-  Settings, 
-  LayoutDashboard, 
+import { usePathname, useRouter } from "next/navigation";
+import { useState } from "react";
+import {
+  Building2,
+  Home,
+  Users,
+  Image as ImageIcon,
+  Settings,
+  LayoutDashboard,
   LogOut,
   X
 } from "lucide-react";
+import { logoutSession } from "@/lib/api";
 
 const navigation = [
   { name: "Dashboard", href: "/admin", icon: LayoutDashboard },
@@ -30,6 +32,23 @@ export default function Sidebar({
   onClose?: () => void; 
 }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
+
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    setLogoutError('');
+    try {
+      await logoutSession();
+      router.replace("/portal-asesores");
+      router.refresh();
+    } catch {
+      setLogoutError('No se pudo cerrar la sesión. Intenta nuevamente.');
+      setLoggingOut(false);
+    }
+  };
 
   return (
     <>
@@ -99,17 +118,16 @@ export default function Sidebar({
             Ver Sitio Público &rarr;
           </Link>
 
-          <button 
-            onClick={() => {
-              localStorage.removeItem("admin_token");
-              document.cookie = "auth_token=; path=/; max-age=0";
-              window.location.href = "/portal-asesores";
-            }}
-            className="flex items-center w-full px-4 py-2.5 text-sm font-medium text-red-600 rounded-xl hover:bg-red-50 transition-colors"
+          <button
+            type="button"
+            disabled={loggingOut}
+            onClick={handleLogout}
+            className="flex items-center w-full px-4 py-2.5 text-sm font-medium text-red-600 rounded-xl hover:bg-red-50 transition-colors disabled:opacity-60 cursor-pointer"
           >
             <LogOut className="mr-3 h-5 w-5" />
-            Cerrar Sesión
+            {loggingOut ? "Cerrando Sesión..." : "Cerrar Sesión"}
           </button>
+          {logoutError && <p role="alert" className="px-4 text-sm text-red-700">{logoutError}</p>}
         </div>
       </aside>
     </>

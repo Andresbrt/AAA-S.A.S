@@ -1,30 +1,70 @@
-"use client";
+import { type ReactNode } from "react";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import AdminShell from "@/components/admin/AdminShell";
+import { ACCESS_COOKIE, verifyServerAccessToken } from "@/lib/auth-session";
 
-import { useState, ReactNode } from "react";
-import Sidebar from "@/components/admin/Sidebar";
-import Header from "@/components/admin/Header";
+export const dynamic = "force-dynamic";
 
-export default function AdminLayout({ children }: { children: ReactNode }) {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+export default async function AdminLayout({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const cookieStore = await cookies();
+  const accessToken = cookieStore.get(ACCESS_COOKIE)?.value;
+  const verifiedUser = await verifyServerAccessToken(accessToken, {
+    alwaysVerifyBackend: true,
+  });
+
+  if (!verifiedUser) {
+    redirect("/portal-asesores");
+  }
+
+  const apiUrl = process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || "";
+  const isLocalContext =
+    process.env.NODE_ENV === "development" ||
+    apiUrl.includes("127.0.0.1") ||
+    apiUrl.includes("localhost");
+
+  let verifiedIsolatedLocalE2e = false;
+  if (isLocalContext && apiUrl) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 1000);
+      const statusRes = await fetch(`${apiUrl.replace(/\/$/, "")}/public/local-e2e-status`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (statusRes.ok) {
+        const payload = (await statusRes.json()) as { isolatedLocalE2e?: boolean };
+        verifiedIsolatedLocalE2e = payload.isolatedLocalE2e === true;
+      }
+    } catch {
+      verifiedIsolatedLocalE2e = false;
+    }
+  }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex">
-      {/* Sidebar - responsive drawer on mobile, fixed on desktop */}
-      <Sidebar 
-        isOpen={sidebarOpen} 
-        onClose={() => setSidebarOpen(false)} 
-      />
-      
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 md:ml-64 transition-all duration-300">
-        <Header onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
-        
-        <main className="flex-1 p-6 pt-28 md:p-8 md:pt-28 overflow-x-hidden">
-          <div className="max-w-7xl mx-auto">
-            {children}
-          </div>
-        </main>
-      </div>
-    </div>
+    <AdminShell>
+      {isLocalContext && (
+        <div
+          role="status"
+          className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900 flex items-center justify-between gap-2"
+        >
+          {verifiedIsolatedLocalE2e ? (
+            <span>
+              <strong>ENTORNO LOCAL AISLADO VERIFICADO</strong> · Base de datos desechable y almacenamiento temporal en /tmp (no definitivo).
+            </span>
+          ) : (
+            <span>
+              <strong>Entorno local:</strong> destino de datos por verificar.
+            </span>
+          )}
+        </div>
+      )}
+      {children}
+    </AdminShell>
   );
 }

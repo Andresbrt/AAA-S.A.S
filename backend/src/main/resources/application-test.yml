@@ -3,8 +3,7 @@
 # ═══════════════════════════════════════════════════════════════
 spring:
   datasource:
-    url: jdbc:tc:postgresql:16-alpine:///test_db
-    driver-class-name: org.testcontainers.jdbc.ContainerDatabaseDriver
+    driver-class-name: org.postgresql.Driver
 
   jpa:
     show-sql: false
@@ -30,6 +29,18 @@ app:
     email: admin@test.com
     password: TestPassword123!
     name: Test Admin
+
+  turnstile:
+    secret-key: test-turnstile-secret-key
+
+  security:
+    trust-proxy-headers: false
+
+  rate-limit:
+    login:
+      capacity: 100
+      refill-tokens: 100
+      refill-duration-seconds: 60
 
 logging:
   level:

@@ -1,4 +1,6 @@
-async function normalizeSvgToDataUrl(file: File): Promise<{ url: string; width?: number; height?: number }> {
+async function normalizeSvgToDataUrl(
+  file: File
+): Promise<{ url: string; width?: number; height?: number }> {
   const rawText = await file.text();
   let svgText = rawText.trim();
 
@@ -9,7 +11,9 @@ async function normalizeSvgToDataUrl(file: File): Promise<{ url: string; width?:
 
   let vbWidth: number | undefined;
   let vbHeight: number | undefined;
-  const viewBoxMatch = svgText.match(/viewBox=["']\s*[-?\d.]+\s+[-?\d.]+\s+([\d.]+)\s+([\d.]+)\s*["']/i);
+  const viewBoxMatch = svgText.match(
+    /viewBox=["']\s*[-?\d.]+\s+[-?\d.]+\s+([\d.]+)\s+([\d.]+)\s*["']/i
+  );
   if (viewBoxMatch) {
     const w = parseFloat(viewBoxMatch[1]);
     const h = parseFloat(viewBoxMatch[2]);
@@ -31,39 +35,58 @@ async function normalizeSvgToDataUrl(file: File): Promise<{ url: string; width?:
   };
 }
 
-export async function compressImageToWebp(file: File, quality = 0.95): Promise<File> {
-  // Solo convertir imágenes (ignorando GIFs que perderían animación; los SVGs sí se rasterizan en alta resolución con transparencia a WebP/PNG)
-  const isSvg = file.type === 'image/svg+xml' || file.name?.toLowerCase().endsWith('.svg');
+export async function compressImageToWebp(
+  file: File,
+  quality = 0.95
+): Promise<File> {
+  // Solo convertir imágenes (ignorando GIFs que perderían animación; los SVGs deben rasterizarse a WebP/PNG o rechazarse)
+  const isSvg =
+    file.type === 'image/svg+xml' ||
+    file.name?.toLowerCase().endsWith('.svg');
   if ((!file.type.startsWith('image/') && !isSvg) || file.type === 'image/gif') {
     return file;
   }
 
   let svgMeta: { url: string; width?: number; height?: number } | null = null;
   if (isSvg) {
-    try {
-      svgMeta = await normalizeSvgToDataUrl(file);
-    } catch {
-      svgMeta = null;
-    }
+    svgMeta = await normalizeSvgToDataUrl(file);
   }
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    const failOrFallback = (reason: string) => {
+      if (isSvg) {
+        reject(new Error(reason));
+      } else {
+        resolve(file);
+      }
+    };
+
     const loadFromSrc = (src: string) => {
       const img = new Image();
       img.onload = () => {
         const MAX_DIMENSION = 2560; // Aumentado a 2560 (2.5K) para no perder calidad
         const MIN_SVG_DIMENSION = 1200; // Garantizar nitidez en logos vectoriales SVG
-        let targetWidth = svgMeta?.width || img.naturalWidth || img.width || MIN_SVG_DIMENSION;
-        let targetHeight = svgMeta?.height || img.naturalHeight || img.height || MIN_SVG_DIMENSION;
+        let targetWidth =
+          svgMeta?.width || img.naturalWidth || img.width || MIN_SVG_DIMENSION;
+        let targetHeight =
+          svgMeta?.height || img.naturalHeight || img.height || MIN_SVG_DIMENSION;
 
-        if (isSvg && targetWidth < MIN_SVG_DIMENSION && targetHeight < MIN_SVG_DIMENSION) {
-          const scaleUp = MIN_SVG_DIMENSION / Math.max(targetWidth, targetHeight, 1);
+        if (
+          isSvg &&
+          targetWidth < MIN_SVG_DIMENSION &&
+          targetHeight < MIN_SVG_DIMENSION
+        ) {
+          const scaleUp =
+            MIN_SVG_DIMENSION / Math.max(targetWidth, targetHeight, 1);
           targetWidth = Math.round(targetWidth * scaleUp);
           targetHeight = Math.round(targetHeight * scaleUp);
         }
 
         if (targetWidth > MAX_DIMENSION || targetHeight > MAX_DIMENSION) {
-          const ratio = Math.min(MAX_DIMENSION / targetWidth, MAX_DIMENSION / targetHeight);
+          const ratio = Math.min(
+            MAX_DIMENSION / targetWidth,
+            MAX_DIMENSION / targetHeight
+          );
           targetWidth = Math.round(targetWidth * ratio);
           targetHeight = Math.round(targetHeight * ratio);
         }
@@ -71,19 +94,24 @@ export async function compressImageToWebp(file: File, quality = 0.95): Promise<F
         const canvas = document.createElement('canvas');
         canvas.width = targetWidth;
         canvas.height = targetHeight;
-        
+
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(file); // fallback if canvas fails
+          failOrFallback(
+            'No se pudo rasterizar el archivo SVG a PNG/WebP (contexto de lienzo no disponible).'
+          );
           return;
         }
-        
+
         // NO dibujar fondo blanco, preservar la transparencia nativa para logos PNG/SVG.
         ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
 
         const originalName = file.name || 'image.jpg';
         const lastDotIndex = originalName.lastIndexOf('.');
-        const baseName = lastDotIndex > 0 ? originalName.substring(0, lastDotIndex) : originalName;
+        const baseName =
+          lastDotIndex > 0
+            ? originalName.substring(0, lastDotIndex)
+            : originalName;
 
         canvas.toBlob(
           (blob) => {
@@ -100,7 +128,9 @@ export async function compressImageToWebp(file: File, quality = 0.95): Promise<F
             canvas.toBlob(
               (pngBlob) => {
                 if (!pngBlob) {
-                  resolve(file);
+                  failOrFallback(
+                    'No se pudo convertir el archivo SVG a PNG o WebP.'
+                  );
                   return;
                 }
                 resolve(
@@ -119,7 +149,7 @@ export async function compressImageToWebp(file: File, quality = 0.95): Promise<F
       };
       img.onerror = (error) => {
         console.error('Error loading image for compression', error);
-        resolve(file); // fallback to original file if parsing fails
+        failOrFallback('El archivo SVG no es válido o no pudo procesarse.');
       };
       img.src = src;
     };
@@ -136,7 +166,7 @@ export async function compressImageToWebp(file: File, quality = 0.95): Promise<F
     };
     reader.onerror = (error) => {
       console.error('Error reading file', error);
-      resolve(file);
+      failOrFallback('No se pudo leer el archivo de imagen.');
     };
   });
 }

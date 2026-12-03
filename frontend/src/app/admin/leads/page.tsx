@@ -1,43 +1,114 @@
 "use client";
-import { useEffect, useState } from "react";
-import { getAdminLeads, updateLeadStatus } from "@/lib/api";
-import { Loader2, Search, Filter, Users, Mail, Phone, Calendar, ArrowRight, CheckCircle } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { getAdminLeads, updateLeadStatus, type AdminLead } from "@/lib/api";
+import { Loader2, Search, Users, Mail, Phone, Calendar, ArrowRight, CheckCircle, AlertCircle, RotateCw } from "lucide-react";
+import { toast } from "sonner";
 
 export default function AdminLeadsPage() {
-  const [leads, setLeads] = useState<any[]>([]);
+  const [leads, setLeads] = useState<AdminLead[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+
+  const loadLeads = useCallback(async () => {
+    try {
+      const data = await getAdminLeads();
+      setError(null);
+      if (data && Array.isArray(data.content)) {
+        setLeads(data.content);
+      } else {
+        setLeads([]);
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Error al cargar los leads.";
+      setError(msg);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   const fetchLeads = () => {
-    const token = localStorage.getItem("admin_token");
-    if (!token) return;
-    getAdminLeads(token)
-      .then((data) => {
-        if (data && data.content) setLeads(data.content);
-      })
-      .finally(() => setLoading(false));
+    setLoading(true);
+    setError(null);
+    void loadLeads();
   };
 
   useEffect(() => {
-    fetchLeads();
+    let active = true;
+    getAdminLeads()
+      .then((data) => {
+        if (!active) return;
+        setError(null);
+        setLeads(Array.isArray(data?.content) ? data.content : []);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setError(
+          err instanceof Error ? err.message : "Error al cargar los leads."
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleAttend = async (id: string, currentStatus: string) => {
-    if (currentStatus !== 'NEW') return;
-    const token = localStorage.getItem("admin_token");
-    if (!token) return;
-    
+    if (currentStatus !== 'NUEVO' || updatingId) return;
+
+    setUpdatingId(id);
     try {
-      await updateLeadStatus(token, id, 'CONTACTED');
-      fetchLeads(); // Refresh table
-    } catch (err) {
-      alert("Error al actualizar estado");
+      await updateLeadStatus(id, 'CONTACTADO');
+      toast.success("Lead marcado como contactado.");
+      fetchLeads();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Error al actualizar estado del lead.");
+    } finally {
+      setUpdatingId(null);
     }
   };
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredLeads = leads.filter((lead) => {
+    const matchesStatus = statusFilter === "ALL" || lead.status === statusFilter;
+    if (!matchesStatus) return false;
+    if (!normalizedQuery) return true;
+    return (
+      (lead.fullName || "").toLowerCase().includes(normalizedQuery) ||
+      (lead.email || "").toLowerCase().includes(normalizedQuery) ||
+      (lead.phone || "").toLowerCase().includes(normalizedQuery) ||
+      (lead.projectName || "").toLowerCase().includes(normalizedQuery)
+    );
+  });
 
   if (loading) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
         <Loader2 className="w-10 h-10 animate-spin text-blue-600" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div role="alert" className="p-6 bg-red-50 border border-red-200 rounded-2xl text-red-700 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <AlertCircle className="w-5 h-5 text-red-500 shrink-0" />
+          <span className="text-sm font-medium">{error}</span>
+        </div>
+        <button
+          type="button"
+          onClick={fetchLeads}
+          className="inline-flex items-center gap-2 px-4 py-2 bg-red-600 text-white rounded-xl text-sm font-medium hover:bg-red-700 transition-colors cursor-pointer shrink-0"
+        >
+          <RotateCw className="w-4 h-4" />
+          Reintentar
+        </button>
       </div>
     );
   }
@@ -55,30 +126,50 @@ export default function AdminLeadsPage() {
             Gestiona los prospectos interesados en tus proyectos.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input 
               type="text" 
+              aria-label="Buscar leads por nombre, correo o teléfono"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar por nombre o correo..." 
               className="pl-9 pr-4 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-64"
             />
           </div>
-          <button className="p-2 border border-slate-200 text-slate-600 rounded-xl hover:bg-slate-50 transition-colors">
-            <Filter className="w-4 h-4" />
-          </button>
+          <select
+            aria-label="Filtrar leads por estado"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-3 py-2 border border-slate-200 text-slate-700 bg-white rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="ALL">Todos los estados</option>
+            <option value="NUEVO">Nuevo</option>
+            <option value="CONTACTADO">Contactado</option>
+            <option value="EN_SEGUIMIENTO">En seguimiento</option>
+            <option value="REUNION_AGENDADA">Reunión agendada</option>
+            <option value="CERRADO_GANADO">Cerrado ganado</option>
+            <option value="CERRADO_PERDIDO">Cerrado perdido</option>
+          </select>
         </div>
       </div>
 
       {/* Leads Table */}
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-        {leads.length === 0 ? (
+        {filteredLeads.length === 0 ? (
           <div className="p-12 text-center flex flex-col items-center">
             <div className="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center mb-4">
               <Users className="w-8 h-8 text-slate-300" />
             </div>
-            <h3 className="text-lg font-medium text-slate-900">Bandeja Vacía</h3>
-            <p className="text-slate-500 mt-1">Aún no tienes clientes interesados registrados.</p>
+            <h3 className="text-lg font-medium text-slate-900">
+              {leads.length === 0 ? "Bandeja Vacía" : "Sin resultados"}
+            </h3>
+            <p className="text-slate-500 mt-1">
+              {leads.length === 0
+                ? "Aún no tienes clientes interesados registrados."
+                : "No se encontraron leads con los filtros seleccionados."}
+            </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -93,7 +184,7 @@ export default function AdminLeadsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {leads.map((lead) => (
+                {filteredLeads.map((lead) => (
                   <tr key={lead.id} className="hover:bg-slate-50/50 transition-colors group">
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-4">
@@ -132,16 +223,24 @@ export default function AdminLeadsPage() {
                     </td>
                     <td className="px-6 py-4">
                       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                        lead.status === 'NEW' 
+                        lead.status === 'NUEVO' 
                           ? 'bg-amber-100 text-amber-700' 
                           : 'bg-emerald-100 text-emerald-700'
                       }`}>
-                        {lead.status === 'NEW' ? 'Nuevo' : lead.status}
+                        {lead.status === 'NUEVO' ? 'Nuevo' : lead.status.replace(/_/g, ' ')}
                       </span>
                     </td>
                     <td className="px-6 py-4 text-right">
-                      {lead.status === 'NEW' ? (
-                        <button onClick={() => handleAttend(lead.id, lead.status)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors inline-flex items-center font-medium text-sm">
+                      {lead.status === 'NUEVO' ? (
+                        <button
+                          type="button"
+                          disabled={updatingId === lead.id}
+                          onClick={() => handleAttend(lead.id, lead.status)}
+                          className="p-2 text-blue-600 hover:bg-blue-50 disabled:opacity-50 rounded-lg transition-colors inline-flex items-center font-medium text-sm"
+                        >
+                          {updatingId === lead.id ? (
+                            <Loader2 className="w-4 h-4 animate-spin mr-1" />
+                          ) : null}
                           Atender
                           <ArrowRight className="w-4 h-4 ml-1" />
                         </button>
