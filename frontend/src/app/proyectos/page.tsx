@@ -4,6 +4,7 @@ import {
   getAllPublicProjects,
   getCompanyInfo,
 } from '@/lib/api';
+import { getPublicPageData } from '@/lib/public-page-data';
 import PublicNavbar from '@/components/PublicNavbar';
 import PublicFooter from '@/components/PublicFooter';
 import Image from '@/components/ResilientImage';
@@ -18,19 +19,16 @@ export const metadata: Metadata = {
 };
 
 export default async function ProyectosPage() {
-  const [projectsRes, companyRes] = await Promise.all([
-    getAllPublicProjects(0, 50),
-    getCompanyInfo(),
+  const [projectsData, companyData] = await Promise.all([
+    getPublicPageData('public-projects-p0-s50', () => getAllPublicProjects(0, 50)),
+    getPublicPageData('public-company', getCompanyInfo),
   ]);
-
-  const company =
-    companyRes.status === 'ok'
-      ? companyRes.data.company
-      : DEFAULT_COMPANY_INFO.company;
-  const projects: ProjectItem[] =
-    projectsRes.status === 'ok' ? projectsRes.data.content : [];
-  const loadError =
-    projectsRes.status === 'error' ? projectsRes.message : null;
+  const projectsRes = projectsData.result;
+  const companyRes = companyData.result;
+  const company = companyRes.status === 'ok' ? companyRes.data.company : DEFAULT_COMPANY_INFO.company;
+  const projects: ProjectItem[] = projectsRes.status === 'ok' ? projectsRes.data.content : [];
+  const isStaleSnapshot = Boolean(projectsData.savedAt);
+  const loadError = projectsRes.status === 'error' ? projectsRes.message : null;
 
   return (
     <main className="min-h-screen flex flex-col bg-[var(--background)]">
@@ -69,6 +67,17 @@ export default async function ProyectosPage() {
           </p>
         </div>
       </section>
+
+      {isStaleSnapshot && (
+        <div
+          role="status"
+          className="mx-auto mt-6 max-w-3xl px-6"
+        >
+          <div className="px-4 py-2 text-center text-xs text-gray-500">
+            Precios y disponibilidad sujetos a confirmación con un asesor.
+          </div>
+        </div>
+      )}
 
       {/* Interactive Catalog Component with Live Filter and Search */}
       <ProjectsCatalog

@@ -52,8 +52,22 @@ test('El logotipo se obtiene exclusivamente de LOGO (logoUrl), nunca de BANNER_I
   );
 });
 
-test('Usa fallback explícito únicamente cuando no hay BANNER_IMAGE ni MAIN_IMAGE', () => {
+test('Usa fallback explícito únicamente cuando no hay BANNER_IMAGE, MAIN_IMAGE ni galleryUrls', () => {
   assert.equal(resolveProjectHeroImage({}), FALLBACK_PROJECT_IMAGE);
   assert.equal(resolveProjectCardImage({}), FALLBACK_PROJECT_IMAGE);
   assert.equal(resolveProjectLogo({}), null);
+});
+
+test('Usa galleryUrls[0] como respaldo cuando faltan MAIN_IMAGE y BANNER_IMAGE, manteniendo prioridad y logo separado', () => {
+  const g1 = 'https://xvderakdvfvmnuczamla.supabase.co/storage/v1/object/public/media/project/g1.webp';
+  const g2 = 'https://xvderakdvfvmnuczamla.supabase.co/storage/v1/object/public/media/project/g2.webp';
+  const main = 'https://xvderakdvfvmnuczamla.supabase.co/storage/v1/object/public/media/project/main.webp';
+  const banner = 'https://xvderakdvfvmnuczamla.supabase.co/storage/v1/object/public/media/project/banner.webp';
+
+  assert.equal(resolveProjectHeroImage({ galleryUrls: [g1, g2] }), g1);
+  assert.equal(resolveProjectCardImage({ galleryUrls: [g1, g2] }), g1);
+  assert.equal(resolveProjectLogo({ galleryUrls: [g1, g2] }), null);
+
+  assert.equal(resolveProjectHeroImage({ bannerImageUrl: banner, mainImageUrl: main, galleryUrls: [g1] }), banner);
+  assert.equal(resolveProjectCardImage({ bannerImageUrl: banner, mainImageUrl: main, galleryUrls: [g1] }), main);
 });

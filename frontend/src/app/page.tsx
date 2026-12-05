@@ -1,4 +1,9 @@
-import { DEFAULT_COMPANY_INFO, getCompanyInfo, getFeaturedProjects } from '@/lib/api';
+import {
+  DEFAULT_COMPANY_INFO,
+  getCompanyInfo,
+  getFeaturedProjects,
+} from '@/lib/api';
+import { getPublicPageData } from '@/lib/public-page-data';
 import PublicNavbar from '@/components/PublicNavbar';
 import PublicFooter from '@/components/PublicFooter';
 import ContactForm from '@/components/ContactForm';
@@ -17,24 +22,19 @@ import HeroContent from '@/components/HeroContent';
 export const revalidate = 60;
 
 export default async function HomePage() {
-  const [companyRes, featuredRes] = await Promise.all([
-    getCompanyInfo(),
-    getFeaturedProjects(),
+  const [companyData, featuredData] = await Promise.all([
+    getPublicPageData('public-company', getCompanyInfo),
+    getPublicPageData('public-projects-featured', getFeaturedProjects),
   ]);
-
-  const company =
-    companyRes.status === 'ok'
-      ? companyRes.data.company
-      : DEFAULT_COMPANY_INFO.company;
-  const aboutGallery =
-    companyRes.status === 'ok' && Array.isArray(companyRes.data.aboutGallery)
-      ? companyRes.data.aboutGallery
-      : [];
-  const featuredProjects =
-    featuredRes.status === 'ok' ? featuredRes.data : [];
+  const companyRes = companyData.result;
+  const featuredRes = featuredData.result;
+  const companyInfo = companyRes.status === 'ok' ? companyRes.data : DEFAULT_COMPANY_INFO;
+  const company = companyInfo.company;
+  const aboutGallery = companyInfo.aboutGallery ?? [];
+  const featuredProjects = featuredRes.status === 'ok' ? featuredRes.data : [];
+  const featuredStaleUpdatedAt = featuredData.savedAt;
   const featuredLoadError = featuredRes.status === 'error';
-  const featuredErrorMessage =
-    featuredRes.status === 'error' ? featuredRes.message : undefined;
+  const featuredErrorMessage = featuredRes.status === 'error' ? featuredRes.message : undefined;
 
   return (
     <>
@@ -67,6 +67,7 @@ export default async function HomePage() {
           projects={featuredProjects}
           loadError={featuredLoadError}
           errorMessage={featuredErrorMessage}
+          staleUpdatedAt={featuredStaleUpdatedAt}
           company={company}
         />
 

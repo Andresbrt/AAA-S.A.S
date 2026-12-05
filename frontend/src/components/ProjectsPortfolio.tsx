@@ -17,11 +17,13 @@ export default function ProjectsPortfolio({
   projects,
   loadError = false,
   errorMessage,
+  staleUpdatedAt,
   company,
 }: {
   projects: ProjectSummary[];
   loadError?: boolean;
   errorMessage?: string;
+  staleUpdatedAt?: string;
   company?: CompanyInfo;
 }) {
   const router = useRouter();
@@ -134,7 +136,16 @@ export default function ProjectsPortfolio({
             </div>
           </div>
         ) : (
-          <div className={`grid grid-cols-1 ${displayProjects.length > 1 ? 'lg:grid-cols-2' : 'max-w-2xl mx-auto'} gap-10`}>
+          <div className="space-y-6">
+            {staleUpdatedAt && (
+              <div
+                role="status"
+                className="max-w-2xl mx-auto px-4 py-2 text-center text-xs text-gray-500"
+              >
+                Precios y disponibilidad sujetos a confirmación con un asesor.
+              </div>
+            )}
+            <div className={`grid grid-cols-1 ${displayProjects.length > 1 ? 'lg:grid-cols-2' : 'max-w-2xl mx-auto'} gap-10`}>
             {displayProjects.map((project, index) => {
               const cardBgImage = resolveProjectCardImage(project);
               const logo = resolveProjectLogo(project);
@@ -234,6 +245,7 @@ export default function ProjectsPortfolio({
                 </motion.div>
               );
             })}
+            </div>
           </div>
         )}
 
