@@ -246,10 +246,12 @@ type NextFetchOptions = RequestInit & {
   next?: { revalidate?: number | false; tags?: string[] };
 };
 
+const PUBLIC_FETCH_TIMEOUT_MS = 15000;
+
 async function fetchWithTimeout(
   url: string,
   options: NextFetchOptions = {},
-  timeoutMs = 3500
+  timeoutMs = PUBLIC_FETCH_TIMEOUT_MS
 ): Promise<Response> {
   if (
     process.env.NEXT_PHASE === 'phase-production-build' ||
@@ -307,7 +309,7 @@ function classifyCatchError(err: unknown): {
 async function fetchPublicJson<T>(
   path: string,
   options: NextFetchOptions,
-  timeoutMs = 3500
+  timeoutMs = PUBLIC_FETCH_TIMEOUT_MS
 ): Promise<ApiResult<T>> {
   let baseUrl: string;
   try {
@@ -428,7 +430,7 @@ export const getCompanyInfo = cache(async (): Promise<ApiResult<CompanyPublicInf
   const result = await fetchPublicJson<CompanyPublicInfo>(
     '/public/company',
     getPublicFetchPolicy(),
-    3500
+    PUBLIC_FETCH_TIMEOUT_MS
   );
   if (result.status !== 'ok') return result;
   if (!result.data || typeof result.data.company !== 'object' || result.data.company === null) {
@@ -445,7 +447,7 @@ export const getFeaturedProjects = cache(async (): Promise<ApiResult<ProjectSumm
   const result = await fetchPublicJson<ProjectSummary[]>(
     '/public/projects/featured',
     getPublicFetchPolicy(),
-    3500
+    PUBLIC_FETCH_TIMEOUT_MS
   );
   if (result.status !== 'ok') return result;
   if (!Array.isArray(result.data)) {
@@ -466,7 +468,7 @@ export const getAllPublicProjects = cache(
     const result = await fetchPublicJson<PageResult<ProjectSummary>>(
       `/public/projects?page=${page}&size=${size}`,
       getPublicFetchPolicy(),
-      3500
+      PUBLIC_FETCH_TIMEOUT_MS
     );
     if (result.status !== 'ok') return result;
     if (!result.data || !Array.isArray(result.data.content)) {
@@ -492,7 +494,7 @@ export const getProjectBySlug = cache(
     const result = await fetchPublicJson<ProjectDetail>(
       `/public/projects/${encodeURIComponent(slug)}`,
       fetchOptions,
-      3500
+      PUBLIC_FETCH_TIMEOUT_MS
     );
     if (result.status === 'ok') {
       return { status: 'ok', data: normalizeProjectPayload(result.data) };
@@ -510,7 +512,7 @@ export const getProjectBySlug = cache(
         const altResult = await fetchPublicJson<ProjectDetail>(
           `/public/projects/${encodeURIComponent(altSlug)}`,
           fetchOptions,
-          3500
+          PUBLIC_FETCH_TIMEOUT_MS
         );
         if (altResult.status === 'ok') {
           return {
@@ -1039,7 +1041,7 @@ export const getProperties = cache(
       >(
         `/public/properties?projectId=${encodeURIComponent(projectId)}&page=${page}&size=200`,
         { cache: 'no-store' },
-        3500
+        PUBLIC_FETCH_TIMEOUT_MS
       );
       if (res.status !== 'ok') return res;
       const data = res.data;
