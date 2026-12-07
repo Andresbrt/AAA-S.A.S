@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { getAdminLeads, updateLeadStatus, type AdminLead } from "@/lib/api";
-import { Loader2, Search, Users, Mail, Phone, Calendar, ArrowRight, CheckCircle, AlertCircle, RotateCw } from "lucide-react";
+import { buildLeadWhatsAppUrl } from "@/lib/lead-whatsapp";
+import { Loader2, Search, Users, Mail, Phone, Calendar, CheckCircle, AlertCircle, RotateCw, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 
 export default function AdminLeadsPage() {
@@ -58,16 +59,31 @@ export default function AdminLeadsPage() {
     };
   }, []);
 
-  const handleAttend = async (id: string, currentStatus: string) => {
-    if (currentStatus !== 'NUEVO' || updatingId) return;
+  const handleOpenWhatsApp = (lead: AdminLead) => {
+    const url = buildLeadWhatsAppUrl(lead);
+    if (!url) {
+      toast.error(
+        "El prospecto no tiene un número de teléfono válido para abrir WhatsApp."
+      );
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+
+  const handleMarkContacted = async (id: string) => {
+    if (updatingId) return;
 
     setUpdatingId(id);
     try {
-      await updateLeadStatus(id, 'CONTACTADO');
+      await updateLeadStatus(id, "CONTACTADO");
       toast.success("Lead marcado como contactado.");
       fetchLeads();
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "Error al actualizar estado del lead.");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Error al actualizar estado del lead."
+      );
     } finally {
       setUpdatingId(null);
     }
@@ -232,23 +248,44 @@ export default function AdminLeadsPage() {
                     </td>
                     <td className="px-6 py-4 text-right">
                       {lead.status === 'NUEVO' ? (
-                        <button
-                          type="button"
-                          disabled={updatingId === lead.id}
-                          onClick={() => handleAttend(lead.id, lead.status)}
-                          className="p-2 text-blue-600 hover:bg-blue-50 disabled:opacity-50 rounded-lg transition-colors inline-flex items-center font-medium text-sm"
-                        >
-                          {updatingId === lead.id ? (
-                            <Loader2 className="w-4 h-4 animate-spin mr-1" />
-                          ) : null}
-                          Atender
-                          <ArrowRight className="w-4 h-4 ml-1" />
-                        </button>
+                        <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenWhatsApp(lead)}
+                            className="px-3 py-1.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors inline-flex items-center font-medium text-xs cursor-pointer"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5 mr-1.5" />
+                            Atender
+                          </button>
+                          <button
+                            type="button"
+                            disabled={updatingId === lead.id}
+                            onClick={() => handleMarkContacted(lead.id)}
+                            className="px-3 py-1.5 text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 disabled:opacity-50 rounded-lg transition-colors inline-flex items-center font-medium text-xs cursor-pointer"
+                          >
+                            {updatingId === lead.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                            ) : (
+                              <CheckCircle className="w-3.5 h-3.5 mr-1.5" />
+                            )}
+                            Marcar como contactado
+                          </button>
+                        </div>
                       ) : (
-                        <span className="text-emerald-600 inline-flex items-center font-medium text-sm">
-                          Atendido
-                          <CheckCircle className="w-4 h-4 ml-1" />
-                        </span>
+                        <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                          <span className="text-emerald-600 inline-flex items-center font-medium text-xs">
+                            Atendido
+                            <CheckCircle className="w-3.5 h-3.5 ml-1" />
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenWhatsApp(lead)}
+                            className="px-2.5 py-1 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 border border-slate-200 rounded-lg transition-colors inline-flex items-center font-medium text-xs cursor-pointer"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5 mr-1" />
+                            WhatsApp
+                          </button>
+                        </div>
                       )}
                     </td>
                   </tr>
