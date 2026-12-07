@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
       },
       body: JSON.stringify({ email, password }),
       cache: 'no-store',
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(30000),
     });
 
     if (!backendRes.ok) {

@@ -40,10 +40,15 @@ const Admin3DCanvas = dynamic(
 export default function LoginPage() {
   const [step, setStep] = useState<1 | 2>(1);
   const [isLoading, setIsLoading] = useState(false);
+  const [canCancelWake, setCanCancelWake] = useState(false);
+  const [statusMsg, setStatusMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [showSupportModal, setShowSupportModal] = useState(false);
+
+  const wakeAbortRef = useRef<AbortController | null>(null);
+  const inFlightRef = useRef(false);
 
   // Form states
   const [email, setEmail] = useState("");
@@ -94,6 +99,7 @@ export default function LoginPage() {
 
     return () => {
       cancelled = true;
+      wakeAbortRef.current?.abort();
     };
   }, []);
 
@@ -128,17 +134,84 @@ export default function LoginPage() {
     }
   };
 
+  const waitForBackendReady = async (signal: AbortSignal): Promise<boolean> => {
+    // Bounded readiness checks; credentials are sent once, only after readiness.
+    const maxAttempts = 25;
+    const deadline = Date.now() + 240000;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (signal.aborted || Date.now() >= deadline) return false;
+      if (attempt === 1) {
+        setStatusMsg("Preparando el acceso…");
+      } else {
+        setStatusMsg(
+          `Preparando el acceso… El servidor se está iniciando (intento ${attempt}/${maxAttempts}).`
+        );
+      }
+      try {
+        const res = await fetch("/api/auth/health", {
+          method: "GET",
+          cache: "no-store",
+          signal: AbortSignal.any([signal, AbortSignal.timeout(Math.min(12000, deadline - Date.now()))]),
+        });
+        if (res.ok) {
+          const payload = (await res.json().catch(() => ({}))) as { ready?: boolean };
+          if (payload.ready) return true;
+        }
+      } catch {
+        if (signal.aborted || Date.now() >= deadline) return false;
+      }
+
+      if (attempt < maxAttempts) {
+        const delayMs = attempt <= 5 ? 4000 : attempt <= 15 ? 8000 : 12000;
+        await new Promise<void>((resolve) => {
+          const done = () => { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); };
+          const timer = setTimeout(done, Math.min(delayMs, Math.max(0, deadline - Date.now())));
+          signal.addEventListener("abort", done, { once: true });
+        });
+      }
+    }
+    return false;
+  };
+
+  const handleCancelWake = () => {
+    wakeAbortRef.current?.abort();
+    wakeAbortRef.current = null;
+    inFlightRef.current = false;
+    setCanCancelWake(false);
+    setIsLoading(false);
+    setStatusMsg("");
+    setErrorMsg("Espera cancelada. Puedes intentar ingresar nuevamente cuando desees.");
+  };
+
   const handleCredentialsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlightRef.current) return;
     if (!email || !password) {
       setErrorMsg("Por favor ingresa tu correo y contraseña.");
       return;
     }
 
+    inFlightRef.current = true;
+    const controller = new AbortController();
+    wakeAbortRef.current = controller;
+    setCanCancelWake(true);
     setIsLoading(true);
     setErrorMsg("");
+    setStatusMsg("Preparando el acceso…");
 
     try {
+      const ready = await waitForBackendReady(controller.signal);
+      if (controller.signal.aborted) return;
+      if (!ready) {
+        setErrorMsg(
+          "El servidor no respondió a tiempo tras varios intentos. Puedes reintentar ahora."
+        );
+        return;
+      }
+
+      setCanCancelWake(false);
+      setStatusMsg("Verificando credenciales…");
+      // Single POST /api/auth/login — never auto-retried
       const data = await login(email, password);
       if (data.mfaRequired) {
         setStep(2);
@@ -147,13 +220,20 @@ export default function LoginPage() {
         window.location.href = nextPath;
       }
     } catch (err: unknown) {
+      if (controller.signal.aborted) return;
       const msg =
         err instanceof Error
           ? err.message
           : "Credenciales incorrectas. Verifica tu correo corporativo y contraseña.";
       setErrorMsg(msg);
     } finally {
-      setIsLoading(false);
+      if (wakeAbortRef.current === controller) {
+        wakeAbortRef.current = null;
+        inFlightRef.current = false;
+        setCanCancelWake(false);
+        setStatusMsg("");
+        setIsLoading(false);
+      }
     }
   };
 
@@ -271,6 +351,28 @@ export default function LoginPage() {
               >
                 <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
                 <span className="leading-relaxed">{errorMsg}</span>
+              </div>
+            )}
+
+            {isLoading && statusMsg && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mb-5 rounded-xl border border-sky-200 bg-sky-50/90 px-4 py-3 text-xs text-sky-900 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Loader2 className="w-4 h-4 animate-spin text-[var(--color-caribbean-blue)] shrink-0" />
+                  <span className="font-medium">{statusMsg}</span>
+                </div>
+                {canCancelWake && (
+                  <button
+                    type="button"
+                    onClick={handleCancelWake}
+                    className="px-2.5 py-1 rounded-lg border border-sky-300 bg-white text-sky-800 hover:bg-sky-100 font-semibold transition-colors cursor-pointer shrink-0"
+                  >
+                    Cancelar
+                  </button>
+                )}
               </div>
             )}
 
