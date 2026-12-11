@@ -773,6 +773,30 @@ export async function updateCompanySettings(
   return handleResponse(res, 'Error al actualizar los ajustes de la empresa');
 }
 
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  const res = await adminFetch('auth/change-password', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    let msg = 'No se pudo cambiar la contraseña.';
+    try {
+      const parsed = JSON.parse(errText) as { detail?: string; message?: string };
+      msg = parsed.detail || parsed.message || msg;
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+}
+
 export async function getCompanyAboutGallery(
   companyId: string
 ): Promise<AboutGalleryItem[]> {

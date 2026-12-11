@@ -19,6 +19,7 @@ import { useRouter } from "next/navigation";
 
 import { getAuthSession, getCompanyInfo, updateCompanySettings, uploadMedia } from "@/lib/api";
 import AboutGalleryManager from "@/components/admin/AboutGalleryManager";
+import ChangePasswordCard from "@/components/admin/ChangePasswordCard";
 import { toast } from "sonner";
 
 const DEFAULT_HERO_VIDEO = "/videos/hero-background.mp4";
@@ -410,6 +411,9 @@ export default function AdminSettingsPage() {
 
         {/* SECCIÓN 2: Galería Quiénes Somos */}
         {companyId && <AboutGalleryManager companyId={companyId} />}
+
+        {/* SECCIÓN 3: Seguridad de la Cuenta — Cambiar Contraseña */}
+        <ChangePasswordCard />
 
         {/* SECCIÓN 2: Información de la Empresa */}
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
