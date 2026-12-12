@@ -103,16 +103,23 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     project.mainImageUrl ||
     'https://xvderakdvfvmnuczamla.supabase.co/storage/v1/object/public/media/project/8b6c778a-7393-415d-9bb2-ba01dcdf6a41/72bd118c-ea71-4e02-9780-d98100681e0f-IMG_0533.JPG.webp';
 
+  const canonicalSlug = project.slug || slug;
+  const rawTitle = (project.metaTitle || project.name || 'Proyecto Inmobiliario')
+    .replace(/\s*\|\s*Grupo AAA S\.A\.S\.?$/i, '')
+    .trim();
+
   return {
-    title: `${project.metaTitle || project.name} | Grupo AAA S.A.S`,
+    title: rawTitle,
     description: project.metaDescription || project.shortDescription,
     openGraph: {
-      title: project.metaTitle || project.name,
+      title: `${rawTitle} | Grupo AAA S.A.S`,
       description: project.metaDescription || project.shortDescription,
+      url: `/proyectos/${canonicalSlug}`,
       images: [ogImage],
+      type: 'website',
     },
     alternates: {
-      canonical: `/proyectos/${slug}`,
+      canonical: `/proyectos/${canonicalSlug}`,
     },
   };
 }
@@ -261,11 +268,31 @@ export default async function ProjectDetailPage({ params }: PageProps) {
       ? `${browserApiBaseUrl}/public/projects/${encodeURIComponent(project.slug)}/brochure`
       : null);
 
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://grupoaaa.com.co').replace(/\/+$/, '');
+  const breadcrumbJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Inicio', item: `${siteUrl}/` },
+      { '@type': 'ListItem', position: 2, name: 'Proyectos', item: `${siteUrl}/proyectos` },
+      {
+        '@type': 'ListItem',
+        position: 3,
+        name: project.name,
+        item: `${siteUrl}/proyectos/${project.slug}`,
+      },
+    ],
+  };
+
   return (
     <main className="min-h-screen flex flex-col bg-[var(--background)]">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(schemaJson) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
       <PublicNavbar variant="transparent-light" />
 

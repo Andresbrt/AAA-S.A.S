@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import {
   DEFAULT_COMPANY_INFO,
   getCompanyInfo,
@@ -21,6 +22,12 @@ import HeroContent from '@/components/HeroContent';
 
 export const revalidate = 60;
 
+export const metadata: Metadata = {
+  alternates: {
+    canonical: '/',
+  },
+};
+
 export default async function HomePage() {
   const [companyData, featuredData] = await Promise.all([
     getPublicPageData('public-company', getCompanyInfo),
@@ -36,8 +43,23 @@ export default async function HomePage() {
   const featuredLoadError = featuredRes.status === 'error';
   const featuredErrorMessage = featuredRes.status === 'error' ? featuredRes.message : undefined;
 
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://grupoaaa.com.co').replace(/\/+$/, '');
+  const organizationJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: company.name || 'Grupo AAA S.A.S',
+    url: siteUrl,
+    email: company.contactEmail || undefined,
+    telephone: company.contactPhone || undefined,
+    sameAs: [company.instagramUrl, company.facebookUrl, company.youtubeUrl].filter(Boolean),
+  };
+
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd) }}
+      />
       <PublicNavbar />
 
       <main className="min-h-screen bg-white overflow-x-hidden">

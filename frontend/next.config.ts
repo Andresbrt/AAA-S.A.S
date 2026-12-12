@@ -131,8 +131,8 @@ const nextConfig: NextConfig = {
         permanent: false,
       },
       {
-        source: '/proyectos/condominio-campestre-corales-del-viento',
-        destination: '/proyectos/corales-del-viento',
+        source: '/proyectos/corales-del-viento',
+        destination: '/proyectos/condominio-campestre-corales-del-viento',
         permanent: true,
       },
     ];

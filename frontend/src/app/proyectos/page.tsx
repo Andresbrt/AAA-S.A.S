@@ -13,9 +13,19 @@ import ProjectsCatalog, { ProjectItem } from '@/components/ProjectsCatalog';
 export const revalidate = 60;
 
 export const metadata: Metadata = {
-  title: 'Catálogo de Proyectos | Grupo AAA S.A.S',
+  title: 'Catálogo de Proyectos y Lotes en Córdoba',
   description:
-    'Explora nuestro portafolio de proyectos campestres, residenciales y costeros en Colombia.',
+    'Explora los proyectos campestres y lotes en San Bernardo del Viento y Córdoba con escritura individual y financiación directa de Grupo AAA S.A.S.',
+  alternates: {
+    canonical: '/proyectos',
+  },
+  openGraph: {
+    title: 'Catálogo de Proyectos y Lotes en Córdoba | Grupo AAA S.A.S',
+    description:
+      'Conoce los proyectos inmobiliarios y lotes con financiación directa en Córdoba desarrollados por Grupo AAA S.A.S.',
+    url: '/proyectos',
+    type: 'website',
+  },
 };
 
 export default async function ProyectosPage() {
@@ -30,8 +40,22 @@ export default async function ProyectosPage() {
   const isStaleSnapshot = Boolean(projectsData.savedAt);
   const loadError = projectsRes.status === 'error' ? projectsRes.message : null;
 
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://grupoaaa.com.co').replace(/\/+$/, '');
+  const breadcrumbJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Inicio', item: `${siteUrl}/` },
+      { '@type': 'ListItem', position: 2, name: 'Proyectos', item: `${siteUrl}/proyectos` },
+    ],
+  };
+
   return (
     <main className="min-h-screen flex flex-col bg-[var(--background)]">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+      />
       <PublicNavbar />
 
       {/* Premium Hero Header */}

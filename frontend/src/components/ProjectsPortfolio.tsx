@@ -237,7 +237,7 @@ export default function ProjectsPortfolio({
 
                     {/* Action Buttons */}
                     <div className="mt-auto flex flex-col sm:flex-row gap-3">
-                      <Link href={`/proyectos/${project.slug || 'corales-del-viento'}`} prefetch={true} className="w-full text-center btn-primary-glow shadow-none text-sm">
+                      <Link href={`/proyectos/${project.slug || 'condominio-campestre-corales-del-viento'}`} prefetch={true} className="w-full text-center btn-primary-glow shadow-none text-sm">
                         <span className="relative z-10">Ver Detalles del Proyecto</span>
                       </Link>
                     </div>

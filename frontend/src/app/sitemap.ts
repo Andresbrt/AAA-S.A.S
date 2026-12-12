@@ -1,73 +1,68 @@
-import { MetadataRoute } from 'next';
-import { getAllPublicProjects, type ProjectSummary } from '@/lib/api';
+import type { MetadataRoute } from 'next';
+import { getAllPublicProjects, type ProjectSummary, type PageResult } from '@/lib/api';
+import { readPublicSnapshot } from '@/lib/public-snapshot';
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://grupoaaasas.com';
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://grupoaaa.com.co').replace(/\/+$/, '');
 
 export const dynamic = 'force-dynamic';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  // Static core routes
-  const staticRoutes: MetadataRoute.Sitemap = [
+  // Static public indexable routes (do not invent fake "new Date()" lastModified on every request)
+  const routes: MetadataRoute.Sitemap = [
     {
-      url: `${SITE_URL}`,
-      lastModified: new Date(),
+      url: `${SITE_URL}/`,
       changeFrequency: 'weekly',
       priority: 1.0,
     },
     {
       url: `${SITE_URL}/proyectos`,
-      lastModified: new Date(),
-      changeFrequency: 'weekly',
-      priority: 0.9,
-    },
-    {
-      url: `${SITE_URL}/proyectos/corales-del-viento`,
-      lastModified: new Date(),
       changeFrequency: 'weekly',
       priority: 0.9,
     },
     {
       url: `${SITE_URL}/legal/politica-de-privacidad`,
-      lastModified: new Date(),
       changeFrequency: 'yearly',
       priority: 0.3,
     },
     {
       url: `${SITE_URL}/legal/terminos`,
-      lastModified: new Date(),
       changeFrequency: 'yearly',
       priority: 0.3,
     },
   ];
 
-  // Dynamic project routes from API
+  // Dynamic canonical project routes from API (with read-only build/disk snapshot fallback)
+  let projects: ProjectSummary[] = [];
   try {
     const projectsRes = await getAllPublicProjects(0, 100);
-    if (
-      projectsRes.status === 'ok' &&
-      Array.isArray(projectsRes.data.content)
-    ) {
-      const dynamicProjectRoutes: MetadataRoute.Sitemap = projectsRes.data.content.map(
-        (p: ProjectSummary) => ({
-          url: `${SITE_URL}/proyectos/${p.slug}`,
-          lastModified: p.updatedAt ? new Date(p.updatedAt) : new Date(),
-          changeFrequency: 'weekly' as const,
-          priority: 0.85,
-        })
-      );
-
-      // Deduplicate in case corales-del-viento is already in staticRoutes
-      const urls = new Set(staticRoutes.map((r) => r.url));
-      for (const route of dynamicProjectRoutes) {
-        if (!urls.has(route.url)) {
-          staticRoutes.push(route);
-          urls.add(route.url);
-        }
+    if (projectsRes.status === 'ok' && Array.isArray(projectsRes.data.content)) {
+      projects = projectsRes.data.content;
+    } else {
+      const snap = readPublicSnapshot<PageResult<ProjectSummary>>('public-projects-p0-s50');
+      if (snap && Array.isArray(snap.data.content)) {
+        projects = snap.data.content;
       }
     }
   } catch {
-    // Graceful fallback to static routes if backend is asleep
+    const snap = readPublicSnapshot<PageResult<ProjectSummary>>('public-projects-p0-s50');
+    if (snap && Array.isArray(snap.data.content)) {
+      projects = snap.data.content;
+    }
   }
 
-  return staticRoutes;
+  const seen = new Set(routes.map((r) => r.url));
+  for (const p of projects) {
+    if (!p?.slug) continue;
+    const url = `${SITE_URL}/proyectos/${encodeURIComponent(p.slug)}`;
+    if (seen.has(url)) continue;
+    seen.add(url);
+    routes.push({
+      url,
+      ...(p.updatedAt ? { lastModified: new Date(p.updatedAt) } : {}),
+      changeFrequency: 'weekly',
+      priority: 0.9,
+    });
+  }
+
+  return routes;
 }
