@@ -268,6 +268,55 @@ export default async function ProjectDetailPage({ params }: PageProps) {
       ? `${browserApiBaseUrl}/public/projects/${encodeURIComponent(project.slug)}/brochure`
       : null);
 
+  const cityLabel = project.cityName || 'San Bernardo del Viento';
+  const totalFinancingMonths =
+    (project.interestFreeMonths || 0) + (project.interestMonths || 0);
+  const financingAnswer = project.hasFinancingCalculator
+    ? `Sí. ${project.name} cuenta con opciones de financiación directa con Grupo AAA S.A.S${
+        totalFinancingMonths > 0 ? ` hasta en ${totalFinancingMonths} cuotas mensuales` : ''
+      }${
+        project.downPaymentPercentage
+          ? ` y cuota inicial desde el ${project.downPaymentPercentage}%`
+          : ''
+      }. Puedes simular tu plan de pagos según el área del lote directamente en la calculadora de esta página.`
+    : `Puedes consultar con nuestros asesores las modalidades de pago y planes vigentes para ${project.name} a través de WhatsApp o el formulario de contacto.`;
+
+  const faqItems = [
+    {
+      question: `¿Dónde está ubicado ${project.name} y qué tan cerca queda del mar?`,
+      answer: `${project.name} está ubicado en ${cityLabel}, Córdoba, en el Caribe colombiano, a pocos minutos del mar Caribe por vía de acceso conformada. Puedes explorar el entorno y las vías de llegada en el mapa interactivo de esta ficha.`,
+    },
+    {
+      question: `¿Cuál es el valor de los lotes campestres en ${cityLabel} y cómo veo la disponibilidad?`,
+      answer: `El valor de referencia en ${project.name} es desde ${unitPriceText} por m² en terreno 100 % plano. La disponibilidad actualizada de cada lote, su área exacta y su valor total pueden consultarse directamente en el plano interactivo superior.`,
+    },
+    {
+      question: `¿Los lotes en ${cityLabel} cuentan con financiación directa?`,
+      answer: financingAnswer,
+    },
+    {
+      question: `¿Cómo es el proceso de compra y la escrituración de los lotes?`,
+      answer: `Los lotes de ${project.name} cuentan con escritura individual registrada y el acompañamiento jurídico y comercial de Grupo AAA S.A.S durante todo el proceso de separación y adquisición.`,
+    },
+    {
+      question: `¿Cómo puedo agendar una visita o solicitar el brochure de ${project.name}?`,
+      answer: `Puedes descargar o solicitar el brochure oficial desde esta misma página, o escribirnos directamente por WhatsApp al ${contactPhone} para coordinar asesoría personalizada y agendar tu visita al proyecto.`,
+    },
+  ];
+
+  const faqJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faqItems.map((item) => ({
+      '@type': 'Question',
+      name: item.question,
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: item.answer,
+      },
+    })),
+  };
+
   const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://grupoaaa.com.co').replace(/\/+$/, '');
   const breadcrumbJsonLd = {
     '@context': 'https://schema.org',
@@ -293,6 +342,10 @@ export default async function ProjectDetailPage({ params }: PageProps) {
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
       />
       <PublicNavbar variant="transparent-light" />
 
@@ -507,6 +560,51 @@ export default async function ProjectDetailPage({ params }: PageProps) {
         propertiesError={propertiesError}
         project={project}
       />
+
+      {/* Preguntas Frecuentes sobre lotes en la zona */}
+      <section
+        aria-labelledby="project-faq-heading"
+        className="py-16 md:py-24 bg-white border-t border-slate-100"
+      >
+        <div className="max-w-4xl mx-auto px-4 lg:px-8">
+          <div className="text-center mb-12">
+            <span className="inline-block text-xs font-bold uppercase tracking-[0.2em] text-[var(--color-caribbean-blue)] mb-3">
+              Información clave para compradores
+            </span>
+            <h2
+              id="project-faq-heading"
+              className="text-3xl md:text-4xl font-bold text-[var(--color-caribbean-dark)] mb-4"
+            >
+              Preguntas frecuentes sobre lotes en {cityLabel}
+            </h2>
+            <p className="text-gray-500 max-w-2xl mx-auto text-base">
+              Resuelve las dudas más comunes sobre la venta de lotes campestres en {project.name}, ubicación cerca al mar, escrituración y financiación directa.
+            </p>
+          </div>
+
+          <div className="space-y-4">
+            {faqItems.map((item) => (
+              <details
+                key={item.question}
+                className="group rounded-2xl border border-slate-200 bg-[var(--background)] px-6 py-5 transition-colors open:bg-white open:border-[var(--color-caribbean-blue)]/40 open:shadow-sm"
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-semibold text-[var(--color-caribbean-dark)] text-base md:text-lg [&::-webkit-details-marker]:hidden">
+                  <span>{item.question}</span>
+                  <span
+                    aria-hidden="true"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-sm font-bold text-[var(--color-caribbean-dark)] transition-transform group-open:rotate-45"
+                  >
+                    +
+                  </span>
+                </summary>
+                <p className="mt-3 pt-3 border-t border-slate-100 text-gray-600 text-sm md:text-base leading-relaxed">
+                  {item.answer}
+                </p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
 
       <PublicFooter company={company} />
     </main>
