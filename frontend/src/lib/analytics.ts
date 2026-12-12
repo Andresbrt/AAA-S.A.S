@@ -101,9 +101,9 @@ export const trackWhatsAppClick = (placement: string, label?: string) => {
   });
 };
 
-export const trackLeadSubmit = (projectName?: string) => {
+export const trackLeadSubmit = () => {
   trackEvent('lead_form_submitted', {
-    project_interest: projectName || 'General / Website Contact',
+    project_interest: 'General / Website Contact',
     form_id: 'contact_form_main',
   });
 };
@@ -129,3 +129,23 @@ export const trackCatalogFilter = (category: string) => {
     category,
   });
 };
+
+/** Track links centrally, including links rendered by Server Components.
+ * Never send href/text: WhatsApp URLs may contain personal messages or phones.
+ */
+export function trackWhatsAppLinkClick(event: MouseEvent): void {
+  if (event.defaultPrevented || (event.type === 'auxclick' ? event.button !== 1 : event.button !== 0)) return;
+  if (!(event.target instanceof Element)) return;
+  const link = event.target.closest<HTMLAnchorElement>('a[href]');
+  if (!link) return;
+  let url: URL;
+  try {
+    url = new URL(link.href);
+  } catch {
+    return;
+  }
+  if (url.protocol !== 'https:' || !['wa.me', 'api.whatsapp.com', 'web.whatsapp.com'].includes(url.hostname)) return;
+  const placement = link.dataset.analyticsPlacement
+    || (link.closest('footer') ? 'footer' : link.closest('nav, header') ? 'navigation' : 'public_content');
+  trackWhatsAppClick(placement, link.dataset.analyticsLabel);
+}

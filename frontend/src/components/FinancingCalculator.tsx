@@ -4,7 +4,7 @@ import React, { useState, useMemo } from 'react';
 import { PiWhatsappLogoLight } from 'react-icons/pi';
 import { Calculator, Sparkles, ShieldCheck, CheckCircle2, ArrowRight, Layers, MapPin, AlertCircle } from 'lucide-react';
 import { buildWhatsAppUrl } from '@/lib/contact';
-import { trackWhatsAppClick, trackLotSelect } from '@/lib/analytics';
+import { trackLotSelect } from '@/lib/analytics';
 
 export interface LotInfo {
   id?: string | number;
@@ -235,10 +235,6 @@ export default function FinancingCalculator({
     : `¡Hola! Estoy muy interesado en el proyecto ${projectName} y deseo separar el ${lotLabel} (${currentArea} m² por un total de ${formatCOP(totalPrice)} COP).\n\nMi plan de simulación:\n• Hoy (Separación): ${formatCOP(step1Separation)} COP\n• A los 30 días (Cuota Inicial): ${formatCOP(netDownPayment)} COP\n• Plan Seleccionado: ${quotaText}.\n\n¿Me podrían asesorar para formalizar la separación hoy mismo?`;
 
   const waUrl = buildWhatsAppUrl(waMessage);
-
-  const handleWhatsAppClick = () => {
-    trackWhatsAppClick('financing_calculator', activeLot ? `Lote ${activeLot.number}` : `Area ${currentArea}m2`);
-  };
 
   if (!isEnabled) {
     return null;
@@ -578,7 +574,8 @@ export default function FinancingCalculator({
             href={waUrl}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={handleWhatsAppClick}
+            data-analytics-placement="financing_calculator"
+            data-analytics-label={activeLot ? `Lote ${activeLot.number}` : `Area ${currentArea}m2`}
             className="btn btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-3 bg-[#25D366] hover:bg-[#1ebd5b] text-white font-extrabold px-8 py-4 rounded-2xl shadow-lg shadow-green-600/20 hover:shadow-green-600/30 hover:-translate-y-0.5 transition-all min-h-[44px] text-sm uppercase tracking-wider cursor-pointer"
           >
             <PiWhatsappLogoLight className="w-5 h-5 text-white" />

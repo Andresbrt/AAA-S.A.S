@@ -5,7 +5,6 @@ import { PiWhatsappLogoLight } from 'react-icons/pi';
 import { buildWhatsAppUrl } from '@/lib/contact';
 import {
   COOKIE_BANNER_VISIBILITY_EVENT,
-  trackWhatsAppClick,
 } from '@/lib/analytics';
 
 export default function FloatingWhatsApp() {
@@ -45,7 +44,7 @@ export default function FloatingWhatsApp() {
       href={WHATSAPP_URL}
       target="_blank"
       rel="noopener noreferrer"
-      onClick={() => trackWhatsAppClick('floating_button')}
+      data-analytics-placement="floating_button"
       className="fixed bottom-6 right-6 z-50 flex items-center justify-center w-14 h-14 bg-[#25D366] text-white rounded-full shadow-[0_4px_14px_0_rgba(37,211,102,0.39)] hover:shadow-[0_6px_20px_rgba(37,211,102,0.23)] hover:scale-110 transition-all duration-300"
       aria-label="Hablar por WhatsApp"
     >

@@ -30,7 +30,7 @@ function requirePublicApiBaseUrl(): string {
 export type ApiErrorReason = 'network' | 'timeout' | 'http' | 'invalid' | 'config';
 
 export type ApiResult<T> =
-  | { status: 'ok'; data: T }
+  | { status: 'ok'; data: T; stale?: boolean; staleUpdatedAt?: string }
   | { status: 'not_found' }
   | {
       status: 'error';

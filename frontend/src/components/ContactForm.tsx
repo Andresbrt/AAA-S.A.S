@@ -114,7 +114,7 @@ export default function ContactForm() {
       });
 
       setStatus('success');
-      trackLeadSubmit(formData.message || 'Contacto General Web');
+      trackLeadSubmit();
       toast.success('¡Solicitud enviada con éxito! Un asesor VIP se comunicará contigo.');
       setFormData({
         fullName: '',

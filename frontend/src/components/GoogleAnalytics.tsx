@@ -10,6 +10,7 @@ import {
   hasAnalyticsConsent,
   isAnalyticsExcludedPath,
   pageview,
+  trackWhatsAppLinkClick,
 } from '@/lib/analytics';
 
 function GoogleAnalyticsTracking() {
@@ -37,6 +38,15 @@ function GoogleAnalyticsTracking() {
     return () => {
       window.removeEventListener(CONSENT_CHANGE_EVENT, syncConsent);
       window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
+
+  useEffect(() => {
+    document.addEventListener('click', trackWhatsAppLinkClick);
+    document.addEventListener('auxclick', trackWhatsAppLinkClick);
+    return () => {
+      document.removeEventListener('click', trackWhatsAppLinkClick);
+      document.removeEventListener('auxclick', trackWhatsAppLinkClick);
     };
   }, []);
 
