@@ -1,6 +1,10 @@
 export const dynamic = 'force-dynamic';
 
 import { Metadata } from 'next';
+import { Suspense } from 'react';
+import { getPublicProjectData } from '@/lib/public-project-data';
+import { getPublicPageData } from '@/lib/public-page-data';
+import type { ProjectDetail } from '@/lib/api';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import {
@@ -10,7 +14,6 @@ import {
 import {
   DEFAULT_COMPANY_INFO,
   getCompanyInfo,
-  getProjectBySlug,
   getProperties,
 } from '@/lib/api';
 import { getBrowserApiBaseUrl } from '@/lib/api-url';
@@ -83,15 +86,19 @@ interface PageProps {
 // SEO Metadata dinámico
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  const projectRes = await getProjectBySlug(slug);
+  const { result: projectRes } = await getPublicProjectData(slug);
 
   if (projectRes.status === 'not_found') {
-    return { title: 'Proyecto No Encontrado | Grupo AAA' };
+    return {
+      title: 'Proyecto No Encontrado',
+      robots: { index: false, follow: false },
+    };
   }
 
   if (projectRes.status === 'error') {
     return {
-      title: 'Proyecto Inmobiliario | Grupo AAA S.A.S',
+      title: 'Proyecto Inmobiliario',
+      robots: { index: false, follow: false },
       description:
         'Información temporalmente no disponible. Contáctanos para conocer disponibilidad y precios vigentes.',
     };
@@ -126,10 +133,12 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function ProjectDetailPage({ params }: PageProps) {
   const { slug } = await params;
-  const [projectRes, companyRes] = await Promise.all([
-    getProjectBySlug(slug),
-    getCompanyInfo(),
+  const [projectData, companyData] = await Promise.all([
+    getPublicProjectData(slug),
+    getPublicPageData('public-company', getCompanyInfo),
   ]);
+  const projectRes = projectData.result;
+  const companyRes = companyData.result;
 
   const company =
     companyRes.status === 'ok'
@@ -210,9 +219,6 @@ export default async function ProjectDetailPage({ params }: PageProps) {
   }
 
   const project = projectRes.data;
-  const propsRes = project.id ? await getProperties(project.id) : null;
-  const properties = propsRes && propsRes.status === 'ok' ? propsRes.data.content : [];
-  const propertiesError = Boolean(propsRes && propsRes.status !== 'ok');
 
   const unitPriceText = project.minPrice
     ? `$${project.minPrice.toLocaleString('es-CO')}`
@@ -249,12 +255,7 @@ export default async function ProjectDetailPage({ params }: PageProps) {
       addressRegion: 'Córdoba',
       addressCountry: 'CO',
     },
-    offers: {
-      '@type': 'AggregateOffer',
-      priceCurrency: 'COP',
-      lowPrice: project.minPrice || 260000,
-      availability: 'https://schema.org/InStock',
-    },
+
   };
 
   // Determinar imagen de fondo del Hero y logotipo estrictamente por tipo asignado
@@ -552,14 +553,15 @@ export default async function ProjectDetailPage({ params }: PageProps) {
         </section>
       )}
 
+      {projectData.savedAt && (
+        <p role="status" className="px-6 py-4 text-center text-sm text-gray-600">
+          Información de referencia del proyecto. Confirma precios y condiciones vigentes con un asesor.
+        </p>
+      )}
       {/* Interactive Master Plan */}
-      <InteractiveMasterPlan
-        projectSlug={project.slug}
-        companyPhone={contactPhone}
-        properties={properties}
-        propertiesError={propertiesError}
-        project={project}
-      />
+      <Suspense fallback={<section className="p-8 text-center" role="status">Consultando disponibilidad de lotes…</section>}>
+        <LiveProjectInventory project={project} contactPhone={contactPhone} />
+      </Suspense>
 
       {/* Preguntas Frecuentes sobre lotes en la zona */}
       <section
@@ -609,4 +611,15 @@ export default async function ProjectDetailPage({ params }: PageProps) {
       <PublicFooter company={company} />
     </main>
   );
+}
+
+async function LiveProjectInventory({ project, contactPhone }: { project: ProjectDetail; contactPhone: string }) {
+  const response = project.id ? await getProperties(project.id) : null;
+  return <InteractiveMasterPlan
+    projectSlug={project.slug}
+    companyPhone={contactPhone}
+    properties={response?.status === 'ok' ? response.data.content : []}
+    propertiesError={response?.status !== 'ok'}
+    project={project}
+  />;
 }
