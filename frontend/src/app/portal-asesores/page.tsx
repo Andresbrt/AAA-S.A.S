@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 import { getAuthSession, login, verifyMfa } from "@/lib/api";
+import { createBackendReadinessProbe } from "@/lib/backend-readiness";
 
 function getSafeNextPath(rawNext: string | null): string {
   if (
@@ -49,6 +50,19 @@ export default function LoginPage() {
 
   const wakeAbortRef = useRef<AbortController | null>(null);
   const inFlightRef = useRef(false);
+  const readinessRef = useRef<ReturnType<typeof createBackendReadinessProbe> | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const probe = createBackendReadinessProbe();
+    readinessRef.current = probe;
+    // Start waking the API while the user fills the form, without sending credentials.
+    void probe(controller.signal);
+    return () => {
+      controller.abort();
+      if (readinessRef.current === probe) readinessRef.current = null;
+    };
+  }, []);
 
   // Form states
   const [email, setEmail] = useState("");
@@ -144,19 +158,12 @@ export default function LoginPage() {
         setStatusMsg("Preparando el acceso…");
       } else {
         setStatusMsg(
-          `Preparando el acceso… El servidor se está iniciando (intento ${attempt}/${maxAttempts}).`
+          `Esperando respuesta del servidor (intento ${attempt}/${maxAttempts}). Puedes cancelar la espera.`
         );
       }
       try {
-        const res = await fetch("/api/auth/health", {
-          method: "GET",
-          cache: "no-store",
-          signal: AbortSignal.any([signal, AbortSignal.timeout(Math.min(12000, deadline - Date.now()))]),
-        });
-        if (res.ok) {
-          const payload = (await res.json().catch(() => ({}))) as { ready?: boolean };
-          if (payload.ready) return true;
-        }
+        const probe = readinessRef.current ??= createBackendReadinessProbe();
+        if (await probe(signal)) return true;
       } catch {
         if (signal.aborted || Date.now() >= deadline) return false;
       }
