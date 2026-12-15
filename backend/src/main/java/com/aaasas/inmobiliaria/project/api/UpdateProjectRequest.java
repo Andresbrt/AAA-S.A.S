@@ -36,7 +36,16 @@ public record UpdateProjectRequest(
     @DecimalMin("0.0") @DecimalMax("100.0") BigDecimal downPaymentPercentage,
     @Min(0) Integer interestFreeMonths,
     @Min(0) Integer interestMonths,
-    @DecimalMin("0.0") BigDecimal monthlyInterestRate
+    @DecimalMin("0.0") BigDecimal monthlyInterestRate,
+
+    // Per-project customizable content
+    @jakarta.validation.constraints.Size(max = 50) String priceUnit,
+    @jakarta.validation.constraints.Size(max = 150) String seaDistanceLabel,
+    Boolean beachfront,
+    @jakarta.validation.constraints.Size(max = 150) String virtualRoomTitle,
+    @jakarta.validation.constraints.Size(max = 500) String virtualRoomSubtitle,
+    @jakarta.validation.constraints.Size(max = 200) String virtualRoomBanner,
+    List<@jakarta.validation.Valid ProjectFaqItem> faqs
 ) {
     // Backwards-compatible constructor for 19 arguments
     public UpdateProjectRequest(
@@ -50,6 +59,27 @@ public record UpdateProjectRequest(
         this(name, shortDescription, longDescription, status, minPrice, maxPrice,
              estimatedDelivery, address, latitude, longitude, mapUrl, cityId, neighborhoodId,
              metaTitle, metaDescription, amenityIds, tags, featured, published,
-             null, null, null, null, null, null);
+             null, null, null, null, null, null,
+             null, null, null, null, null, null, null);
+    }
+
+    // Backwards-compatible constructor for 25 arguments
+    public UpdateProjectRequest(
+        String name, String shortDescription, String longDescription,
+        String status, BigDecimal minPrice, BigDecimal maxPrice,
+        LocalDate estimatedDelivery, String address, BigDecimal latitude,
+        BigDecimal longitude, String mapUrl, UUID cityId, UUID neighborhoodId,
+        String metaTitle, String metaDescription, List<UUID> amenityIds,
+        List<String> tags, Boolean featured, Boolean published,
+        Boolean hasFinancingCalculator, BigDecimal reservationAmount,
+        BigDecimal downPaymentPercentage, Integer interestFreeMonths,
+        Integer interestMonths, BigDecimal monthlyInterestRate
+    ) {
+        this(name, shortDescription, longDescription, status, minPrice, maxPrice,
+             estimatedDelivery, address, latitude, longitude, mapUrl, cityId, neighborhoodId,
+             metaTitle, metaDescription, amenityIds, tags, featured, published,
+             hasFinancingCalculator, reservationAmount, downPaymentPercentage,
+             interestFreeMonths, interestMonths, monthlyInterestRate,
+             null, null, null, null, null, null, null);
     }
 }

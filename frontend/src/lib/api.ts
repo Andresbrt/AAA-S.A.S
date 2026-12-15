@@ -86,6 +86,11 @@ export interface CompanyPublicInfo {
   aboutGallery?: AboutGalleryItem[];
 }
 
+export interface ProjectFaqItem {
+  question: string;
+  answer: string;
+}
+
 export interface ProjectRequest {
   name: string;
   shortDescription?: string;
@@ -113,6 +118,14 @@ export interface ProjectRequest {
   interestFreeMonths?: number;
   interestMonths?: number;
   monthlyInterestRate?: number;
+  // Contenido propio del proyecto
+  priceUnit?: string;
+  seaDistanceLabel?: string;
+  beachfront?: boolean;
+  virtualRoomTitle?: string;
+  virtualRoomSubtitle?: string;
+  virtualRoomBanner?: string;
+  faqs?: ProjectFaqItem[];
 }
 
 export interface ProjectSummary {
@@ -146,6 +159,9 @@ export interface ProjectSummary {
   interestFreeMonths?: number;
   interestMonths?: number;
   monthlyInterestRate?: number;
+  priceUnit?: string;
+  seaDistanceLabel?: string;
+  beachfront?: boolean;
   updatedAt?: string;
   area?: string;
   tag?: string;
@@ -167,6 +183,10 @@ export interface ProjectDetail extends ProjectSummary {
   metaDescription?: string;
   amenityIds?: string[];
   amenities?: AmenityItem[];
+  virtualRoomTitle?: string;
+  virtualRoomSubtitle?: string;
+  virtualRoomBanner?: string;
+  faqs?: ProjectFaqItem[];
 }
 
 export interface PropertyRequest {

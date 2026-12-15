@@ -12,6 +12,7 @@ import { PiSparkleLight, PiMapPinLight, PiCubeLight, PiWhatsappLogoLight } from 
 import { AlertCircle, Mail, PhoneCall, RotateCw } from 'lucide-react';
 import type { CompanyInfo, ProjectSummary } from '@/lib/api';
 import { buildWhatsAppUrl, COMPANY_EMAIL, getCompanyPhoneDisplay } from '@/lib/contact';
+import { formatProjectPrice, getProjectSeaDistance } from '@/lib/project-presentation';
 
 export default function ProjectsPortfolio({
   projects,
@@ -214,24 +215,28 @@ export default function ProjectsPortfolio({
                       </div>
                     )}
                     <p className="text-gray-600 text-sm leading-relaxed mb-8 font-light">
-                      {project.description || project.shortDescription || 'En el caribe colombiano a solo 5 minutos del mar en zona turística de alta valorización.'}
+                      {project.description || project.shortDescription || 'Consulta los detalles, ubicación y disponibilidad vigente de este proyecto.'}
                     </p>
 
                     {/* Metrics */}
                     <div className="grid grid-cols-3 gap-4 mb-8 pt-6 border-t border-[var(--color-gold-accent)]/20">
                       <div>
                         <p className="text-[10px] text-gray-500 mb-1 uppercase tracking-wider font-bold">Área</p>
-                        <p className="text-sm font-bold text-[var(--color-caribbean-dark)]">{project.area || 'Desde 180 m²'}</p>
+                        <p className="text-sm font-bold text-[var(--color-caribbean-dark)]">{project.area || 'Consultar'}</p>
                       </div>
                       <div>
-                        <p className="text-[10px] text-gray-500 mb-1 uppercase tracking-wider font-bold">Metro Cuadrado</p>
+                        <p className="text-[10px] text-gray-500 mb-1 uppercase tracking-wider font-bold">
+                          {project.priceUnit ? `Valor (${project.priceUnit})` : 'Valor Referencia'}
+                        </p>
                         <p className="text-sm font-extrabold text-[var(--color-caribbean-blue)] tabular-nums">
-                          {project.minPrice ? `$${project.minPrice.toLocaleString('es-CO')} COP` : '$260.000 COP'}
+                          {formatProjectPrice(project.minPrice, project.priceUnit)?.full ?? 'Consultar'}
                         </p>
                       </div>
                       <div>
                         <p className="text-[10px] text-gray-500 mb-1 uppercase tracking-wider font-bold">Ubicación</p>
-                        <p className="text-sm font-bold text-[var(--color-caribbean-dark)]">A 5 min del mar</p>
+                        <p className="text-sm font-bold text-[var(--color-caribbean-dark)]">
+                          {getProjectSeaDistance(project) || project.cityName || project.location || 'Ver ficha'}
+                        </p>
                       </div>
                     </div>
 

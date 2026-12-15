@@ -7,6 +7,7 @@ import {
   uploadMedia,
   deleteProject,
   type ProjectDetail,
+  type ProjectFaqItem,
   type ProjectRequest,
 } from "@/lib/api";
 import {
@@ -39,8 +40,15 @@ const DEFAULT_FORM_DATA = {
   shortDescription: '',
   longDescription: '',
   minPrice: '',
+  priceUnit: '',
+  seaDistanceLabel: '',
+  beachfront: false,
+  virtualRoomTitle: '',
+  virtualRoomSubtitle: '',
+  virtualRoomBanner: '',
+  faqs: [] as ProjectFaqItem[],
   tags: '',
-  featured: true,
+  featured: false,
   published: true,
   hasFinancingCalculator: false,
   reservationAmount: '1000000',
@@ -62,6 +70,7 @@ export default function AdminProjectsPage() {
   const [formData, setFormData] = useState(DEFAULT_FORM_DATA);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [mainImageFile, setMainImageFile] = useState<File | null>(null);
   const [bannerImageFile, setBannerImageFile] = useState<File | null>(null);
   const [logoImageFile, setLogoImageFile] = useState<File | null>(null);
@@ -124,12 +133,30 @@ export default function AdminProjectsPage() {
   };
 
   const handleCreateSubmit = async () => {
+    setFormError(null);
+    if (!formData.name.trim()) {
+      const msg = 'El nombre del proyecto es obligatorio.';
+      setFormError(msg);
+      toast.error(msg);
+      return;
+    }
     setIsSubmitting(true);
     try {
       let projectId = editingId;
+      const cleanedFaqs = formData.faqs
+        .map((item) => ({ question: item.question.trim(), answer: item.answer.trim() }))
+        .filter((item) => item.question.length > 0 && item.answer.length > 0);
       const payload: ProjectRequest = {
         ...formData,
+        name: formData.name.trim(),
         minPrice: formData.minPrice ? parseFloat(formData.minPrice) : undefined,
+        priceUnit: formData.priceUnit.trim(),
+        seaDistanceLabel: formData.seaDistanceLabel.trim(),
+        beachfront: Boolean(formData.beachfront),
+        virtualRoomTitle: formData.virtualRoomTitle.trim(),
+        virtualRoomSubtitle: formData.virtualRoomSubtitle.trim(),
+        virtualRoomBanner: formData.virtualRoomBanner.trim(),
+        faqs: cleanedFaqs,
         tags: formData.tags ? formData.tags.split(',').map(t => t.trim()).filter(Boolean) : [],
         hasFinancingCalculator: Boolean(formData.hasFinancingCalculator),
         reservationAmount: formData.reservationAmount !== '' ? parseFloat(formData.reservationAmount) : 1000000,
@@ -189,8 +216,13 @@ export default function AdminProjectsPage() {
       setGalleryFiles(null);
       await fetchProjects();
       toast.success(editingId ? "Proyecto actualizado con éxito" : "Proyecto creado con éxito");
-    } catch (err) {
-      toast.error("Error al guardar los datos del proyecto. Revisa la información.");
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : "Error al guardar los datos del proyecto. Revisa la información.";
+      setFormError(msg);
+      toast.error(msg);
       console.error(err);
     } finally {
       setIsSubmitting(false);
@@ -206,6 +238,13 @@ export default function AdminProjectsPage() {
       shortDescription: project.description || project.shortDescription || '',
       longDescription: project.longDescription || '',
       minPrice: project.minPrice ? String(project.minPrice) : '',
+      priceUnit: project.priceUnit || '',
+      seaDistanceLabel: project.seaDistanceLabel || '',
+      beachfront: Boolean(project.beachfront),
+      virtualRoomTitle: project.virtualRoomTitle || '',
+      virtualRoomSubtitle: project.virtualRoomSubtitle || '',
+      virtualRoomBanner: project.virtualRoomBanner || '',
+      faqs: Array.isArray(project.faqs) ? project.faqs.map((f) => ({ question: f.question || '', answer: f.answer || '' })) : [],
       tags: project.tags ? project.tags.join(', ') : '',
       featured: project.featured || false,
       published: project.published !== false, // default to true if undefined
@@ -226,6 +265,7 @@ export default function AdminProjectsPage() {
         ? String(Number(project.monthlyInterestRate))
         : '1'
     });
+    setFormError(null);
     setEditingId(project.id);
     setMainImageFile(null);
     setBannerImageFile(null);
@@ -238,6 +278,7 @@ export default function AdminProjectsPage() {
 
   const openCreateModal = () => {
     setFormData(DEFAULT_FORM_DATA);
+    setFormError(null);
     setEditingId(null);
     setMainImageFile(null);
     setBannerImageFile(null);
@@ -542,6 +583,165 @@ export default function AdminProjectsPage() {
             <label className="block text-sm font-medium text-gray-700 mb-1">Amenidades (Separadas por comas)</label>
             <input type="text" value={formData.tags} onChange={(e) => setFormData({...formData, tags: e.target.value})} className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Ej. Club Social, Lotes XL, Vías Pavimentadas" />
           </div>
+
+          {formError && (
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
+
+          {/* Precio unidad y relación con el mar */}
+          <fieldset className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-3">
+            <legend className="text-sm font-bold text-slate-800 px-2">Formato de precio y ubicación costera</legend>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="priceUnit" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Unidad / formato del precio (Opcional)
+                </label>
+                <input
+                  id="priceUnit"
+                  type="text"
+                  value={formData.priceUnit}
+                  onChange={(e) => setFormData({ ...formData, priceUnit: e.target.value })}
+                  className="w-full text-sm rounded-lg border border-slate-300 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="Ej. m², Lote, Unidad"
+                />
+              </div>
+              <div>
+                <label htmlFor="seaDistanceLabel" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Distancia o relación con el mar (Opcional)
+                </label>
+                <input
+                  id="seaDistanceLabel"
+                  type="text"
+                  value={formData.seaDistanceLabel}
+                  onChange={(e) => setFormData({ ...formData, seaDistanceLabel: e.target.value })}
+                  className="w-full text-sm rounded-lg border border-slate-300 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="Ej. A 5 min del mar Caribe (dejar vacío si no aplica)"
+                />
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={formData.beachfront}
+                onChange={(e) => setFormData({ ...formData, beachfront: e.target.checked })}
+                className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500 border-gray-300"
+              />
+              <span className="text-xs font-semibold text-slate-700">
+                Proyecto frente al mar / zona costera (habilita etiqueta y filtro costero)
+              </span>
+            </label>
+          </fieldset>
+
+          {/* Sala de Ventas Virtual */}
+          <fieldset className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-3">
+            <legend className="text-sm font-bold text-slate-800 px-2">Sala de Ventas Virtual</legend>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="virtualRoomTitle" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Título de la sala (Opcional)
+                </label>
+                <input
+                  id="virtualRoomTitle"
+                  type="text"
+                  value={formData.virtualRoomTitle}
+                  onChange={(e) => setFormData({ ...formData, virtualRoomTitle: e.target.value })}
+                  className="w-full text-sm rounded-lg border border-slate-300 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="Por defecto: SALA DE VENTAS VIRTUAL"
+                />
+              </div>
+              <div>
+                <label htmlFor="virtualRoomBanner" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Franja superior del plano (Opcional)
+                </label>
+                <input
+                  id="virtualRoomBanner"
+                  type="text"
+                  value={formData.virtualRoomBanner}
+                  onChange={(e) => setFormData({ ...formData, virtualRoomBanner: e.target.value })}
+                  className="w-full text-sm rounded-lg border border-slate-300 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="Dejar vacío para no mostrar franja"
+                />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="virtualRoomSubtitle" className="block text-xs font-semibold text-slate-700 mb-1">
+                Texto introductorio de la sala (Opcional)
+              </label>
+              <textarea
+                id="virtualRoomSubtitle"
+                rows={2}
+                value={formData.virtualRoomSubtitle}
+                onChange={(e) => setFormData({ ...formData, virtualRoomSubtitle: e.target.value })}
+                className="w-full text-sm rounded-lg border border-slate-300 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                placeholder="Texto descriptivo propio para el plano interactivo de este proyecto"
+              />
+            </div>
+          </fieldset>
+
+          {/* Preguntas frecuentes propias del proyecto */}
+          <fieldset className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-3">
+            <legend className="text-sm font-bold text-slate-800 px-2">Preguntas Frecuentes del Proyecto</legend>
+            <p className="text-xs text-slate-500">
+              Agrega preguntas y respuestas propias de este proyecto. Si se deja vacío, la ficha pública no inventará preguntas.
+            </p>
+            {formData.faqs.map((faq, idx) => (
+              <div key={idx} className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-600">Pregunta #{idx + 1}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData({
+                        ...formData,
+                        faqs: formData.faqs.filter((_, i) => i !== idx),
+                      })
+                    }
+                    className="text-xs text-red-600 hover:underline font-medium"
+                  >
+                    Quitar
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={faq.question}
+                  onChange={(e) => {
+                    const next = [...formData.faqs];
+                    next[idx] = { ...next[idx], question: e.target.value };
+                    setFormData({ ...formData, faqs: next });
+                  }}
+                  className="w-full text-sm rounded-lg border border-slate-300 px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="Pregunta"
+                />
+                <textarea
+                  rows={2}
+                  value={faq.answer}
+                  onChange={(e) => {
+                    const next = [...formData.faqs];
+                    next[idx] = { ...next[idx], answer: e.target.value };
+                    setFormData({ ...formData, faqs: next });
+                  }}
+                  className="w-full text-sm rounded-lg border border-slate-300 px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="Respuesta"
+                />
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() =>
+                setFormData({
+                  ...formData,
+                  faqs: [...formData.faqs, { question: '', answer: '' }],
+                })
+              }
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:text-blue-800 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Agregar pregunta frecuente
+            </button>
+          </fieldset>
           <div className="flex gap-6 mt-2">
             <label className="flex items-center gap-2 cursor-pointer">
               <input type="checkbox" checked={formData.published} onChange={(e) => setFormData({...formData, published: e.target.checked})} className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500 border-gray-300" />

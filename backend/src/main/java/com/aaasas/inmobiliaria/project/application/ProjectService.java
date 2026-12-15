@@ -30,13 +30,18 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import java.util.ArrayList;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Service
 public class ProjectService {
+
+    private static final ObjectMapper FAQ_MAPPER = new ObjectMapper();
 
     private final ProjectRepository projectRepository;
     private final AmenityRepository amenityRepository;
@@ -179,6 +184,13 @@ public class ProjectService {
             .interestFreeMonths(request.interestFreeMonths() != null ? request.interestFreeMonths() : 12)
             .interestMonths(request.interestMonths() != null ? request.interestMonths() : 24)
             .monthlyInterestRate(request.monthlyInterestRate() != null ? request.monthlyInterestRate() : new BigDecimal("1.00"))
+            .priceUnit(trimToNull(request.priceUnit()))
+            .seaDistanceLabel(trimToNull(request.seaDistanceLabel()))
+            .beachfront(Boolean.TRUE.equals(request.beachfront()))
+            .virtualRoomTitle(trimToNull(request.virtualRoomTitle()))
+            .virtualRoomSubtitle(trimToNull(request.virtualRoomSubtitle()))
+            .virtualRoomBanner(trimToNull(request.virtualRoomBanner()))
+            .faqsJson(serializeFaqs(request.faqs()))
             .build();
 
         if (request.cityId() != null) {
@@ -234,6 +246,13 @@ public class ProjectService {
         if (request.interestFreeMonths() != null) project.setInterestFreeMonths(request.interestFreeMonths());
         if (request.interestMonths() != null) project.setInterestMonths(request.interestMonths());
         if (request.monthlyInterestRate() != null) project.setMonthlyInterestRate(request.monthlyInterestRate());
+        if (request.priceUnit() != null) project.setPriceUnit(trimToNull(request.priceUnit()));
+        if (request.seaDistanceLabel() != null) project.setSeaDistanceLabel(trimToNull(request.seaDistanceLabel()));
+        if (request.beachfront() != null) project.setBeachfront(request.beachfront());
+        if (request.virtualRoomTitle() != null) project.setVirtualRoomTitle(trimToNull(request.virtualRoomTitle()));
+        if (request.virtualRoomSubtitle() != null) project.setVirtualRoomSubtitle(trimToNull(request.virtualRoomSubtitle()));
+        if (request.virtualRoomBanner() != null) project.setVirtualRoomBanner(trimToNull(request.virtualRoomBanner()));
+        if (request.faqs() != null) project.setFaqsJson(serializeFaqs(request.faqs()));
 
         if (request.cityId() != null) {
             City city = cityRepository.findById(request.cityId())
@@ -325,7 +344,10 @@ public class ProjectService {
             p.getDownPaymentPercentage(),
             p.getInterestFreeMonths(),
             p.getInterestMonths(),
-            p.getMonthlyInterestRate()
+            p.getMonthlyInterestRate(),
+            p.getPriceUnit(),
+            p.getSeaDistanceLabel(),
+            p.isBeachfront()
         );
     }
 
@@ -356,8 +378,46 @@ public class ProjectService {
             p.getDownPaymentPercentage(),
             p.getInterestFreeMonths(),
             p.getInterestMonths(),
-            p.getMonthlyInterestRate()
+            p.getMonthlyInterestRate(),
+            p.getPriceUnit(),
+            p.getSeaDistanceLabel(),
+            p.isBeachfront(),
+            p.getVirtualRoomTitle(),
+            p.getVirtualRoomSubtitle(),
+            p.getVirtualRoomBanner(),
+            deserializeFaqs(p.getFaqsJson())
         );
+    }
+
+    private String trimToNull(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private String serializeFaqs(List<ProjectFaqItem> faqs) {
+        if (faqs == null || faqs.isEmpty()) return null;
+        List<ProjectFaqItem> cleaned = faqs.stream()
+            .filter(item -> item != null && item.question() != null && !item.question().isBlank()
+                && item.answer() != null && !item.answer().isBlank())
+            .map(item -> new ProjectFaqItem(item.question().trim(), item.answer().trim()))
+            .toList();
+        if (cleaned.isEmpty()) return null;
+        try {
+            return FAQ_MAPPER.writeValueAsString(cleaned);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("No fue posible procesar las preguntas frecuentes del proyecto.");
+        }
+    }
+
+    private List<ProjectFaqItem> deserializeFaqs(String faqsJson) {
+        if (faqsJson == null || faqsJson.isBlank()) return Collections.emptyList();
+        try {
+            List<ProjectFaqItem> parsed = FAQ_MAPPER.readValue(faqsJson, new TypeReference<List<ProjectFaqItem>>() {});
+            return parsed != null ? parsed : Collections.emptyList();
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
     }
 
     private void syncWithElasticsearch(Project project) {

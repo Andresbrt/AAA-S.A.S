@@ -33,7 +33,7 @@ export default function AdminPropertiesPage() {
     privateArea: "",
     price: "",
     status: "DISPONIBLE",
-    floorOrTower: "5 min del mar Caribe", // Usado como "Ubicación o Distancia"
+    floorOrTower: "", // Usado como "Ubicación o Distancia"
   });
 
   const loadProjects = useCallback(async () => {
@@ -151,7 +151,7 @@ export default function AdminPropertiesPage() {
       privateArea: "",
       price: "",
       status: "DISPONIBLE",
-      floorOrTower: "5 min del mar Caribe",
+      floorOrTower: "",
     });
     setEditingId(null);
     setIsModalOpen(true);
@@ -165,7 +165,7 @@ export default function AdminPropertiesPage() {
       privateArea: prop.privateArea ? String(prop.privateArea) : "",
       price: prop.price ? String(prop.price) : "",
       status: prop.status || "DISPONIBLE",
-      floorOrTower: prop.floorOrTower || "5 min del mar Caribe",
+      floorOrTower: prop.floorOrTower || "",
     });
     setEditingId(prop.id);
     setIsModalOpen(true);

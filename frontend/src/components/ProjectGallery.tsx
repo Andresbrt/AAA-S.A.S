@@ -4,7 +4,13 @@ import Image from '@/components/ResilientImage';
 import { motion, AnimatePresence } from 'framer-motion';
 import { PiCaretLeftLight, PiCaretRightLight } from 'react-icons/pi';
 
-export default function ProjectGallery({ images }: { images?: string[] }) {
+export default function ProjectGallery({
+  images,
+  projectName,
+}: {
+  images?: string[];
+  projectName?: string;
+}) {
   const defaultImages = [
     'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?q=80&w=2075&auto=format&fit=crop', // Luxury pool/house
     'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?q=80&w=2070&auto=format&fit=crop', // Modern architecture
@@ -50,7 +56,7 @@ export default function ProjectGallery({ images }: { images?: string[] }) {
             {/* Imagen principal en alta definición */}
             <Image 
               src={displayImages[currentIndex]} 
-              alt={`Fotografía del proyecto Corales del Viento ${currentIndex + 1}`}
+              alt={`Fotografía de ${projectName || 'el proyecto'} ${currentIndex + 1}`}
               fill
               sizes="(max-width: 768px) 100vw, (max-width: 1200px) 100vw, 100vw"
               className="object-cover relative z-10 transition-transform duration-700 group-hover:scale-105"

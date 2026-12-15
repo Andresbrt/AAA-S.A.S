@@ -49,6 +49,28 @@ public class Project extends AuditableEntity {
     @Column(name = "max_price", precision = 15, scale = 2)
     private BigDecimal maxPrice;
 
+    @Column(name = "price_unit", length = 50)
+    private String priceUnit;
+
+    @Column(name = "sea_distance_label", length = 150)
+    private String seaDistanceLabel;
+
+    @Column(name = "is_beachfront", nullable = false)
+    @Builder.Default
+    private boolean beachfront = false;
+
+    @Column(name = "virtual_room_title", length = 150)
+    private String virtualRoomTitle;
+
+    @Column(name = "virtual_room_subtitle", length = 500)
+    private String virtualRoomSubtitle;
+
+    @Column(name = "virtual_room_banner", length = 200)
+    private String virtualRoomBanner;
+
+    @Column(name = "faqs_json", columnDefinition = "TEXT")
+    private String faqsJson;
+
     @Column(name = "estimated_delivery")
     private LocalDate estimatedDelivery;
 

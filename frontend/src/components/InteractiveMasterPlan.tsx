@@ -8,6 +8,7 @@ import { PiWhatsappLogoLight, PiFileTextLight } from 'react-icons/pi';
 import { Waves, AlertCircle, RotateCw } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { buildWhatsAppUrl, COMPANY_PHONE_DISPLAY } from '@/lib/contact';
+import { formatProjectPrice, getVirtualRoomConfig } from '@/lib/project-presentation';
 import { trackLotSelect, trackWhatsAppClick } from '@/lib/analytics';
 import type { ProjectDetail, ProjectSummary, PropertyItem } from '@/lib/api';
 import FinancingCalculator, { type LotInfo } from './FinancingCalculator';
@@ -206,15 +207,26 @@ export default function InteractiveMasterPlan({
     }
   }
 
+  const hasCoastalLots = lots.some(
+    (lot) =>
+      lot.type === 'Frente al Mar' ||
+      lot.type?.toLowerCase().includes('playa') ||
+      lot.type?.toLowerCase().includes('mar')
+  );
+  const virtualRoom = getVirtualRoomConfig(project, hasCoastalLots);
+  const projectPriceInfo = formatProjectPrice(project?.minPrice, project?.priceUnit);
+
   const handleWhatsApp = () => {
     if (!selectedLot || selectedLot.status !== 'DISPONIBLE') return;
     trackWhatsAppClick('masterplan_selected_lot', `Lote ${selectedLot.number}`);
-    
+
+    const projectNameLabel = project?.name || 'este proyecto';
+    const unitSuffix = projectPriceInfo ? ` a ${projectPriceInfo.full}` : '';
     let message: string;
     if (hasFinancing) {
-      message = `Hola, estoy muy interesado en SEPARAR el LOTE #${selectedLot.number} de Corales del Viento (${selectedLot.area} m² a $260.000/m²) por un valor de $${selectedLot.price.toLocaleString()} COP.\n\n• Paso 1 (Hoy · Separación): $${reservationAmount.toLocaleString('es-CO')} COP\n• Paso 2 (A los 30 días · Cuota Inicial ${downPaymentPercentage}%): $${netDownPayment.toLocaleString('es-CO')} COP\n• Paso 3 (Saldo ${100 - downPaymentPercentage}%): 12 cuotas fijas de $${quota12.toLocaleString('es-CO')} COP (0% interés) o 24 cuotas de $${quota24.toLocaleString('es-CO')} COP (amortizado al ${monthlyInterestRate}% mensual)\n\n¿Me podrían brindar más información?`;
+      message = `Hola, estoy muy interesado en SEPARAR el LOTE #${selectedLot.number} de ${projectNameLabel} (${selectedLot.area} m²${unitSuffix}) por un valor de $${selectedLot.price.toLocaleString()} COP.\n\n• Paso 1 (Hoy · Separación): $${reservationAmount.toLocaleString('es-CO')} COP\n• Paso 2 (A los 30 días · Cuota Inicial ${downPaymentPercentage}%): $${netDownPayment.toLocaleString('es-CO')} COP\n• Paso 3 (Saldo ${100 - downPaymentPercentage}%): ${interestFreeMonths} cuotas fijas de $${quota12.toLocaleString('es-CO')} COP (0% interés) o ${interestMonths} cuotas de $${quota24.toLocaleString('es-CO')} COP (amortizado al ${monthlyInterestRate}% mensual)\n\n¿Me podrían brindar más información?`;
     } else {
-      message = `Hola, estoy muy interesado en SEPARAR el LOTE #${selectedLot.number} de Corales del Viento (${selectedLot.area} m² a $260.000/m²) por un valor de $${selectedLot.price.toLocaleString()} COP. ¿Me podrían brindar más información?`;
+      message = `Hola, estoy muy interesado en SEPARAR el LOTE #${selectedLot.number} de ${projectNameLabel} (${selectedLot.area} m²${unitSuffix}) por un valor de $${selectedLot.price.toLocaleString()} COP. ¿Me podrían brindar más información?`;
     }
     window.open(buildWhatsAppUrl(message), '_blank', 'noopener,noreferrer');
   };
@@ -230,11 +242,11 @@ export default function InteractiveMasterPlan({
             PLANOS & DISPONIBILIDAD EN TIEMPO REAL
           </p>
           <h2 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold text-[var(--color-caribbean-dark)] mb-6 font-sans tracking-tight">
-            SALA DE VENTAS VIRTUAL
+            {virtualRoom.title}
           </h2>
           <div className="w-20 h-1 bg-[var(--color-gold-accent)] mx-auto mb-6 md:mb-8"></div>
           <p className="text-gray-500 max-w-2xl mx-auto text-base md:text-lg font-light leading-relaxed">
-            Selecciona el lote de tu interés para conocer sus dimensiones, ubicación exacta dentro del proyecto y valor de inversión a <strong className="font-bold text-[var(--color-caribbean-dark)]">$260.000 COP/m²</strong>.
+            {virtualRoom.subtitle}
           </p>
         </div>
 
@@ -243,7 +255,9 @@ export default function InteractiveMasterPlan({
           <span className="w-full text-center md:w-auto text-[10px] md:text-xs font-bold text-gray-400 uppercase tracking-[0.2em] mb-2 md:mb-0">Filtrar por:</span>
           <button type="button" aria-pressed={filter === 'Todos los Lotes'} onClick={() => setFilter('Todos los Lotes')} className={`px-6 py-2.5 rounded-full text-[10px] font-bold uppercase tracking-widest transition-all duration-300 border ${filter === 'Todos los Lotes' ? 'bg-[var(--color-caribbean-dark)] text-white border-[var(--color-caribbean-dark)] shadow-[0_5px_15px_rgba(55,111,135,0.25)] scale-105' : 'bg-transparent border-gray-300 text-gray-500 hover:border-[var(--color-caribbean-blue)] hover:text-[var(--color-caribbean-blue)]'}`}>Todos ({lots.length})</button>
           <button type="button" aria-pressed={filter === 'Disponibles'} onClick={() => setFilter('Disponibles')} className={`px-6 py-2.5 rounded-full text-[10px] font-bold uppercase tracking-widest transition-all duration-300 border ${filter === 'Disponibles' ? 'bg-emerald-700 text-white border-emerald-700 shadow-[0_5px_15px_rgba(16,185,129,0.25)] scale-105' : 'bg-transparent border-emerald-300 text-emerald-700 hover:bg-emerald-50'}`}>Disponibles ({lots.filter(l => l.status === 'DISPONIBLE').length})</button>
-          <button type="button" aria-pressed={filter === 'Frente al Mar'} onClick={() => setFilter('Frente al Mar')} className={`px-6 py-2.5 rounded-full text-[10px] font-bold uppercase tracking-widest transition-all duration-300 border ${filter === 'Frente al Mar' ? 'bg-[var(--color-caribbean-dark)] text-white border-[var(--color-caribbean-dark)] shadow-[0_5px_15px_rgba(55,111,135,0.25)] scale-105' : 'bg-transparent border-gray-300 text-gray-500 hover:border-[var(--color-caribbean-blue)] hover:text-[var(--color-caribbean-blue)]'}`}>Frente al Mar</button>
+          {virtualRoom.showBeachfrontFilter && (
+            <button type="button" aria-pressed={filter === 'Frente al Mar'} onClick={() => setFilter('Frente al Mar')} className={`px-6 py-2.5 rounded-full text-[10px] font-bold uppercase tracking-widest transition-all duration-300 border ${filter === 'Frente al Mar' ? 'bg-[var(--color-caribbean-dark)] text-white border-[var(--color-caribbean-dark)] shadow-[0_5px_15px_rgba(55,111,135,0.25)] scale-105' : 'bg-transparent border-gray-300 text-gray-500 hover:border-[var(--color-caribbean-blue)] hover:text-[var(--color-caribbean-blue)]'}`}>Frente al Mar</button>
+          )}
           <button type="button" aria-pressed={filter === 'Lotes XL'} onClick={() => setFilter('Lotes XL')} className={`px-6 py-2.5 rounded-full text-[10px] font-bold uppercase tracking-widest transition-all duration-300 border ${filter === 'Lotes XL' ? 'bg-[var(--color-caribbean-dark)] text-white border-[var(--color-caribbean-dark)] shadow-[0_5px_15px_rgba(55,111,135,0.25)] scale-105' : 'bg-transparent border-gray-300 text-gray-500 hover:border-[var(--color-caribbean-blue)] hover:text-[var(--color-caribbean-blue)]'}`}>Lotes XL (&ge; 250m²)</button>
         </div>
 
@@ -306,11 +320,13 @@ export default function InteractiveMasterPlan({
           {/* Left Column: The "Map" Grid */}
           <div className="w-full lg:w-[55%] flex flex-col gap-4 border border-gray-100 rounded-2xl p-3 md:p-5 bg-gray-50 shadow-inner">
             
-            {/* Ocean Block */}
-            <div className="bg-gradient-to-r from-sky-50 via-sky-100/60 to-sky-50 text-sky-800 text-center py-3.5 rounded-xl font-bold tracking-[0.25em] text-xs border border-sky-200/60 flex items-center justify-center gap-2.5 shadow-sm">
-              <Waves className="w-4 h-4 text-black animate-pulse" />
-              <span>OCÉANO CARIBE · A 5 MIN DEL MAR CARIBE (POR VÍA DE ACCESO)</span>
-            </div>
+            {/* Optional Project Banner */}
+            {virtualRoom.banner && (
+              <div className="bg-gradient-to-r from-sky-50 via-sky-100/60 to-sky-50 text-sky-800 text-center py-3.5 rounded-xl font-bold tracking-[0.25em] text-xs border border-sky-200/60 flex items-center justify-center gap-2.5 shadow-sm">
+                <Waves className="w-4 h-4 text-black animate-pulse" />
+                <span>{virtualRoom.banner}</span>
+              </div>
+            )}
 
 
             {/* Dynamic Grid */}
