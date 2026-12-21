@@ -14,15 +14,32 @@ if (!rawApi || rawApi.includes('.grupoaaa.test') || process.env.SKIP_PUBLIC_SNAP
   console.log('[public-snapshot] Using bundled snapshots (capture disabled).');
 }
 
+// The free-tier Backend sleeps when idle and can take minutes to boot, so one
+// timed-out request only means "still waking up". Keep trying until the deadline.
+const ATTEMPT_TIMEOUT_MS = 30_000;
+const RETRY_DELAY_MS = 5_000;
+const WAKE_UP_DEADLINE = Date.now() + 4 * 60_000;
+
 async function fetchJson(endpoint) {
-  const url = `${rawApi}${endpoint}`;
-  const res = await fetch(url, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-    signal: AbortSignal.timeout(30000),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status} on ${endpoint}`);
-  return res.json();
+  for (let attempt = 1; ; attempt++) {
+    let error;
+    try {
+      const res = await fetch(`${rawApi}${endpoint}`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
+      });
+      if (res.ok) return await res.json();
+      error = new Error(`HTTP ${res.status} on ${endpoint}`);
+      // Other 4xx responses are definitive; waiting will not change them.
+      if (res.status < 500 && res.status !== 408 && res.status !== 429) error.permanent = true;
+    } catch (err) {
+      error = err;
+    }
+    if (error.permanent || Date.now() + RETRY_DELAY_MS >= WAKE_UP_DEADLINE) throw error;
+    console.log(`[public-snapshot] ${endpoint}: attempt ${attempt} failed (${error.message}); retrying while the Backend wakes up.`);
+    await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+  }
 }
 
 function writeSnapshot(key, data) {
