@@ -68,11 +68,21 @@ async function main() {
     const file = path.join(outDir, `${t.key}.json`);
     let saved;
     try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
-    const age = Date.now() - Date.parse(saved?.updatedAt);
-    if (!saved || !Number.isFinite(age) || age < 0 || age > 7 * 86400000 || !t.validate(saved.data)) {
-      throw new Error(`No recent valid snapshot for ${t.key}. Build stopped to preserve the existing deployment.`);
+    const parsedTs = Date.parse(saved?.updatedAt);
+    const age = Date.now() - parsedTs;
+    const MAX_FALLBACK_AGE_MS = 90 * 86400000; // 90 days max reference fallback
+    const STALE_WARN_AGE_MS = 7 * 86400000;   // 7 days freshness threshold
+    if (!saved || !Number.isFinite(parsedTs) || age < 0 || age > MAX_FALLBACK_AGE_MS || !t.validate(saved.data)) {
+      throw new Error(`No valid bundled snapshot for ${t.key}. Build stopped to preserve the existing deployment.`);
     }
-    console.log(`[public-snapshot] Using verified bundled ${t.key}.json`);
+    if (age > STALE_WARN_AGE_MS) {
+      const days = Math.floor(age / 86400000);
+      console.warn(
+        `[public-snapshot] Using stale bundled reference for ${t.key}.json (captured ${saved.updatedAt}, ${days}d old; real timestamp preserved).`
+      );
+    } else {
+      console.log(`[public-snapshot] Using verified bundled ${t.key}.json (captured ${saved.updatedAt})`);
+    }
   }));
 }
 

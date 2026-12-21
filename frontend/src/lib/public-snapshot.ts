@@ -4,9 +4,11 @@ import path from 'node:path';
 export interface PublicSnapshot<T> {
   updatedAt: string;
   data: T;
+  isStale?: boolean;
 }
 
-const DEFAULT_MAX_STALE_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const STALE_WARNING_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days freshness threshold
+const DEFAULT_MAX_STALE_AGE_MS = 90 * 24 * 60 * 60 * 1000; // 90 days max reference fallback
 
 function getRuntimeDir(): string {
   return (
@@ -36,8 +38,13 @@ function readSnapshotFile<T>(filePath: string, maxAgeMs: number): PublicSnapshot
     }
     const ts = Date.parse(parsed.updatedAt);
     if (!Number.isFinite(ts)) return null;
-    if (Date.now() - ts > maxAgeMs) return null;
-    return { updatedAt: parsed.updatedAt, data: parsed.data as T };
+    const ageMs = Date.now() - ts;
+    if (ageMs < 0 || ageMs > maxAgeMs) return null;
+    return {
+      updatedAt: parsed.updatedAt,
+      data: parsed.data as T,
+      isStale: ageMs > STALE_WARNING_AGE_MS,
+    };
   } catch {
     return null;
   }

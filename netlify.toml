@@ -1,0 +1,9 @@
+# Netlify configuration for Grupo AAA S.A.S Next.js App Router frontend.
+# Netlify automatically enables the Next.js Runtime (OpenNext) when publish = ".next".
+[build]
+  base = "frontend"
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "20"
